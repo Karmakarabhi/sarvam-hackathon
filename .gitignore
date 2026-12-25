@@ -1,0 +1,14 @@
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+.DS_Store
+.vercel
+
+# Secrets: never commit these
+.env*
+!.env.example
+
+# Real family recordings: never commit these
+/recordings/
