@@ -7,7 +7,7 @@ import {
   todayInIndia,
   type KnownPerson,
 } from "@/lib/memory";
-import { getStore } from "@/lib/store";
+import { readMemoryStore } from "@/lib/server-store";
 
 export const maxDuration = 60;
 
@@ -37,9 +37,10 @@ export async function POST(request: Request) {
 
   let known: KnownPerson[];
   try {
-    known = getStore()
-      .listPeople()
-      .map(({ name, relationship }) => ({ name, relationship }));
+    known = (await readMemoryStore((store) => store.listPeople())).map(({ name, relationship }) => ({
+      name,
+      relationship,
+    }));
   } catch (error) {
     console.error("Memory store unavailable", error instanceof Error ? error.message : "unknown");
     return fail("Saved people couldn't be opened. Check the server storage and try again.", 500);

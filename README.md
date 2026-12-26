@@ -38,7 +38,7 @@ npm run dev
 
 Open http://localhost:3000 and allow the microphone.
 
-Saved memories live in a local SQLite database at `data/call-maa.db`. Set `CALL_MAA_DB_PATH` to keep it somewhere else.
+Saved memories live in a local SQLite database at `data/call-maa.db`. Set `CALL_MAA_DB_PATH` to keep it somewhere else. On Vercel, where the filesystem is temporary, each request loads the database from a private Vercel Blob snapshot (`BLOB_READ_WRITE_TOKEN` or `BLOB_STORE_ID`) and writes changes back to it.
 
 ## Check it
 
