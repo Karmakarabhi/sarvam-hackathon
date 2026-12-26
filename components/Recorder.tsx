@@ -2,26 +2,40 @@
 
 import { useEffect, useRef, useState } from "react";
 import { LANGUAGES, type LanguageCode } from "@/lib/languages";
+import type { ExtractionResult } from "@/lib/memory";
+import { extractMemories } from "@/lib/memory-client";
 import { MAX_SECONDS, transcribe } from "@/lib/transcribe-client";
+import { ExtractionReview } from "./ExtractionReview";
+import { SavedMemories } from "./SavedMemories";
 
 type Status = "idle" | "starting" | "recording" | "working" | "done";
+
+type Review =
+  | { status: "loading" }
+  | { status: "ready"; draft: ExtractionResult }
+  | { status: "error"; error: string };
 
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
 export function Recorder() {
   const [status, setStatus] = useState<Status>("idle");
   const [language, setLanguage] = useState<LanguageCode>("bn-IN");
+  const [resultLanguage, setResultLanguage] = useState<LanguageCode>("bn-IN");
   const [seconds, setSeconds] = useState(0);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [audio, setAudio] = useState<{ blob: Blob; url: string } | null>(null);
   const [transcript, setTranscript] = useState("");
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
+  const [review, setReview] = useState<Review | null>(null);
+  const [justSaved, setJustSaved] = useState(false);
+  const [savedVersion, setSavedVersion] = useState(0);
 
   const button = useRef<HTMLButtonElement>(null);
   const recorder = useRef<MediaRecorder | null>(null);
   const stopMeter = useRef<() => void>(() => {});
   const mounted = useRef(true);
+  const rememberRun = useRef(0);
 
   useEffect(() => {
     mounted.current = true;
@@ -100,16 +114,44 @@ export function Recorder() {
     if (recorder.current?.state === "recording") recorder.current.stop();
   }
 
+  function clearReview() {
+    rememberRun.current++;
+    setReview(null);
+    setJustSaved(false);
+  }
+
+  async function remember() {
+    const text = transcript.trim();
+    if (!text) return;
+    const token = ++rememberRun.current;
+    setJustSaved(false);
+    setReview({ status: "loading" });
+    try {
+      const draft = await extractMemories(text, resultLanguage);
+      if (mounted.current && rememberRun.current === token) setReview({ status: "ready", draft });
+    } catch (reason) {
+      if (mounted.current && rememberRun.current === token) {
+        setReview({
+          status: "error",
+          error: reason instanceof Error ? reason.message : "This recap couldn't be read. Try again.",
+        });
+      }
+    }
+  }
+
   async function write(blob: Blob, reuse = false) {
     if (!reuse) setAudio({ blob, url: URL.createObjectURL(blob) });
+    clearReview();
     setError("");
     setCopied(false);
     setTranscript("");
     setProgress({ done: 0, total: 0 });
     setStatus("working");
+    const spokenLanguage = language;
     try {
-      const text = await transcribe(blob, language, (done, total) => setProgress({ done, total }));
+      const text = await transcribe(blob, spokenLanguage, (done, total) => setProgress({ done, total }));
       if (!text) throw new Error("No speech was heard. Move closer to the microphone and try again.");
+      setResultLanguage(spokenLanguage);
       setTranscript(text);
       setStatus("done");
     } catch (reason) {
@@ -206,13 +248,14 @@ export function Recorder() {
         <section className="result" aria-labelledby="result-title">
           <h2 id="result-title">What we heard</h2>
           <textarea
-            lang={language}
+            lang={resultLanguage}
             aria-label="Transcript"
             value={transcript}
             spellCheck={false}
             onChange={(event) => {
               setTranscript(event.target.value);
               setCopied(false);
+              if (review || justSaved) clearReview();
             }}
           />
           <p className="hint">Fix anything we misheard, especially names, dates and medicines.</p>
@@ -221,13 +264,52 @@ export function Recorder() {
             <button type="button" className="plain" onClick={() => void copy()}>
               {copied ? "Copied" : "Copy text"}
             </button>
+            <button
+              type="button"
+              className="primary"
+              disabled={!transcript.trim() || review?.status === "loading" || review?.status === "ready"}
+              onClick={() => void remember()}
+            >
+              {review?.status === "loading" ? "Reading your recap…" : "Remember this"}
+            </button>
           </div>
         </section>
       )}
 
+      {status === "done" && review?.status === "error" && (
+        <div className="error" role="alert">
+          <p>{review.error}</p>
+          <button type="button" className="plain" onClick={() => void remember()}>
+            Try again
+          </button>
+        </div>
+      )}
+
+      {status === "done" && review?.status === "ready" && (
+        <ExtractionReview
+          transcript={transcript.trim()}
+          language={resultLanguage}
+          draft={review.draft}
+          onDiscard={clearReview}
+          onSaved={() => {
+            clearReview();
+            setJustSaved(true);
+            setSavedVersion((value) => value + 1);
+          }}
+        />
+      )}
+
+      {status === "done" && justSaved && !review && (
+        <p className="saved-note" role="status">
+          Saved to memories. You&rsquo;ll find it below.
+        </p>
+      )}
+
+      <SavedMemories version={savedVersion} />
+
       <p className="privacy">
-        Audio is sent to Sarvam AI to be written down. This app doesn&rsquo;t save it. Ask your family before adding
-        their voice.
+        Audio goes to Sarvam AI to be written down and isn&rsquo;t saved on the server. Your transcript and the
+        memories you save stay here until you delete them. Ask your family before adding their voice.
       </p>
     </>
   );

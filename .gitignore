@@ -12,3 +12,6 @@ next-env.d.ts
 
 # Real family recordings: never commit these
 /recordings/
+
+# Local memories database (real family details)
+/data/
