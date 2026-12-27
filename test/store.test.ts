@@ -123,6 +123,94 @@ test("a person mentioned again is reused, not duplicated, and gains a relationsh
   }
 });
 
+test("briefings are stored per language, listed without bytes and deleted with the memory", () => {
+  const { store, file } = tempStore();
+  try {
+    const memory = store.saveMemory(sample());
+    assert.deepEqual(memory.briefings, []);
+
+    const script = store.saveBriefingScript(memory.id, {
+      language: "bn-IN",
+      text: "মায়ের আজ সকালে রক্ত পরীক্ষা হয়েছে। জিজ্ঞেস করুন, পরীক্ষাটা কেমন হলো।",
+    });
+    assert.equal(script.language, "bn-IN");
+    assert.equal(script.hasAudio, false);
+    assert.equal(store.getBriefingAudio(memory.id, "bn-IN"), null);
+
+    const audio = new Uint8Array([0x49, 0x44, 0x33, 0x04, 0x00, 0x00]);
+    const withAudio = store.saveBriefingAudio(memory.id, "bn-IN", { audio, mimeType: "audio/mpeg" });
+    assert.equal(withAudio.hasAudio, true);
+    assert.deepEqual(store.getMemory(memory.id)?.briefings, [withAudio]);
+    assert.deepEqual(store.getBriefingAudio(memory.id, "bn-IN"), { audio, mimeType: "audio/mpeg" });
+
+    // The memory list carries only summary fields, never the audio bytes.
+    const listed = store.listMemories();
+    assert.deepEqual(listed[0].briefings, [withAudio]);
+    assert.equal("audio" in listed[0].briefings[0], false);
+
+    // A second language sits beside the first.
+    store.saveBriefingScript(memory.id, { language: "en-IN", text: "Maa had a blood test this morning." });
+    assert.deepEqual(
+      store.getMemory(memory.id)?.briefings.map((briefing) => [briefing.language, briefing.hasAudio]),
+      [
+        ["bn-IN", true],
+        ["en-IN", false],
+      ],
+    );
+
+    // Rewriting a script clears its old clip until new audio is saved.
+    store.saveBriefingScript(memory.id, { language: "bn-IN", text: "নতুন ব্রিফিং।" });
+    assert.equal(store.getBriefingAudio(memory.id, "bn-IN"), null);
+    store.saveBriefingAudio(memory.id, "bn-IN", { audio, mimeType: "audio/mpeg" });
+
+    // Briefings survive a restart.
+    store.close();
+    const reopened = openStore(file);
+    try {
+      assert.deepEqual(reopened.getBriefingAudio(memory.id, "bn-IN"), { audio, mimeType: "audio/mpeg" });
+      assert.equal(reopened.getMemory(memory.id)?.briefings[0].hasAudio, true);
+    } finally {
+      reopened.close();
+    }
+
+    // Deleting the memory cascades to its briefings.
+    const again = openStore(file);
+    try {
+      assert.equal(again.deleteMemory(memory.id), true);
+      assert.equal(again.getBriefingAudio(memory.id, "bn-IN"), null);
+      assert.deepEqual(again.listMemories(), []);
+    } finally {
+      again.close();
+    }
+    const check = new DatabaseSync(file);
+    try {
+      const count = check.prepare("SELECT COUNT(*) AS count FROM briefings").get() as { count: number };
+      assert.equal(count.count, 0);
+    } finally {
+      check.close();
+    }
+  } finally {
+    rmSync(path.dirname(file), { recursive: true, force: true });
+  }
+});
+
+test("briefing writes require an existing memory and an existing script", () => {
+  const { store, cleanup } = tempStore();
+  try {
+    assert.throws(
+      () => store.saveBriefingScript("missing", { language: "bn-IN", text: "কিছুই না।" }),
+      /no longer exists/,
+    );
+    const memory = store.saveMemory(sample());
+    assert.throws(
+      () => store.saveBriefingAudio(memory.id, "hi-IN", { audio: new Uint8Array([1]), mimeType: "audio/mpeg" }),
+      /has not been written/,
+    );
+  } finally {
+    cleanup();
+  }
+});
+
 test("deleting a memory removes its events and follow-ups but keeps people", () => {
   const { store, file, cleanup } = tempStore();
   try {

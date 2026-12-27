@@ -4,6 +4,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { normalizeName } from "./memory.ts";
 import type {
+  BriefingSummary,
   DraftEvent,
   DraftFollowUp,
   DraftPerson,
@@ -23,12 +24,20 @@ export type SaveMemoryInput = {
   followUps: DraftFollowUp[];
 };
 
+export type BriefingAudio = {
+  audio: Uint8Array;
+  mimeType: string;
+};
+
 export type MemoryStore = {
   saveMemory(input: SaveMemoryInput): SavedMemory;
   getMemory(id: string): SavedMemory | null;
   listMemories(): SavedMemory[];
   deleteMemory(id: string): boolean;
   listPeople(): SavedPerson[];
+  saveBriefingScript(sessionId: string, input: { language: LanguageCode; text: string }): BriefingSummary;
+  saveBriefingAudio(sessionId: string, language: LanguageCode, audio: BriefingAudio): BriefingSummary;
+  getBriefingAudio(sessionId: string, language: LanguageCode): BriefingAudio | null;
   close(): void;
 };
 
@@ -70,6 +79,19 @@ type FollowUpRow = {
   created_at: string;
 };
 
+type BriefingRow = {
+  session_id?: string;
+  language: string;
+  text: string;
+  created_at: string;
+  has_audio: number;
+};
+
+type BriefingAudioRow = {
+  audio: Uint8Array | null;
+  audio_mime: string | null;
+};
+
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS sessions (
   id TEXT PRIMARY KEY,
@@ -109,6 +131,17 @@ CREATE TABLE IF NOT EXISTS follow_ups (
   created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS briefings (
+  session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  language TEXT NOT NULL,
+  text TEXT NOT NULL,
+  audio BLOB,
+  audio_mime TEXT,
+  created_at TEXT NOT NULL,
+  audio_created_at TEXT,
+  PRIMARY KEY (session_id, language)
+);
+
 CREATE INDEX IF NOT EXISTS events_session ON events(session_id);
 CREATE INDEX IF NOT EXISTS follow_ups_session ON follow_ups(session_id);
 `;
@@ -143,7 +176,15 @@ const toFollowUp = (row: FollowUpRow): SavedFollowUp => ({
   createdAt: row.created_at,
 });
 
+const toBriefing = (row: BriefingRow): BriefingSummary => ({
+  language: row.language as LanguageCode,
+  text: row.text,
+  createdAt: row.created_at,
+  hasAudio: Boolean(row.has_audio),
+});
+
 const SESSION_COLUMNS = "id, transcript, language, created_at";
+const BRIEFING_SELECT = "session_id, language, text, created_at, audio IS NOT NULL AS has_audio";
 const EVENT_SELECT = `
   SELECT e.id, e.session_id, e.type, e.date, e.date_text, e.person_id,
          COALESCE(p.name, e.person_name) AS person, e.quote, e.created_at
@@ -170,6 +211,26 @@ export function openStore(file: string): MemoryStore {
   const allEvents = db.prepare(`${EVENT_SELECT} ORDER BY e.rowid`);
   const followUpsForSession = db.prepare(`${FOLLOW_UP_SELECT} WHERE f.session_id = ? ORDER BY f.rowid`);
   const allFollowUps = db.prepare(`${FOLLOW_UP_SELECT} ORDER BY f.rowid`);
+  const briefingsForSession = db.prepare(
+    `SELECT language, text, created_at, audio IS NOT NULL AS has_audio FROM briefings WHERE session_id = ? ORDER BY rowid`,
+  );
+  const allBriefings = db.prepare(`SELECT ${BRIEFING_SELECT} FROM briefings ORDER BY rowid`);
+  const briefingForSession = db.prepare(
+    `SELECT language, text, created_at, audio IS NOT NULL AS has_audio FROM briefings WHERE session_id = ? AND language = ?`,
+  );
+  const briefingAudio = db.prepare("SELECT audio, audio_mime FROM briefings WHERE session_id = ? AND language = ?");
+  const insertBriefingScript = db.prepare(
+    `INSERT INTO briefings (session_id, language, text, created_at) VALUES (?, ?, ?, ?)
+     ON CONFLICT(session_id, language) DO UPDATE SET
+       text = excluded.text,
+       created_at = excluded.created_at,
+       audio = NULL,
+       audio_mime = NULL,
+       audio_created_at = NULL`,
+  );
+  const updateBriefingAudio = db.prepare(
+    "UPDATE briefings SET audio = ?, audio_mime = ?, audio_created_at = ? WHERE session_id = ? AND language = ?",
+  );
   const allPeople = db.prepare("SELECT id, name, name_key, relationship, created_at FROM people ORDER BY created_at, rowid");
   const personByKey = db.prepare("SELECT id, name, name_key, relationship, created_at FROM people WHERE name_key = ?");
   const insertSession = db.prepare("INSERT INTO sessions (id, transcript, language, created_at) VALUES (?, ?, ?, ?)");
@@ -188,6 +249,7 @@ export function openStore(file: string): MemoryStore {
   function hydrate(session: SessionRow): SavedMemory {
     const events = (eventsForSession.all(session.id) as unknown as EventRow[]).map(toEvent);
     const followUps = (followUpsForSession.all(session.id) as unknown as FollowUpRow[]).map(toFollowUp);
+    const briefings = (briefingsForSession.all(session.id) as unknown as BriefingRow[]).map(toBriefing);
     return {
       id: session.id,
       transcript: session.transcript,
@@ -195,6 +257,7 @@ export function openStore(file: string): MemoryStore {
       createdAt: session.created_at,
       events,
       followUps,
+      briefings,
     };
   }
 
@@ -287,6 +350,7 @@ export function openStore(file: string): MemoryStore {
       const sessions = allSessions.all() as unknown as SessionRow[];
       const events = allEvents.all() as unknown as EventRow[];
       const followUps = allFollowUps.all() as unknown as FollowUpRow[];
+      const briefings = allBriefings.all() as unknown as BriefingRow[];
       const byId = new Map<string, SavedMemory>();
       const list = sessions.map((session) => {
         const memory: SavedMemory = {
@@ -296,18 +360,48 @@ export function openStore(file: string): MemoryStore {
           createdAt: session.created_at,
           events: [],
           followUps: [],
+          briefings: [],
         };
         byId.set(session.id, memory);
         return memory;
       });
       for (const event of events) byId.get(event.session_id)?.events.push(toEvent(event));
       for (const followUp of followUps) byId.get(followUp.session_id)?.followUps.push(toFollowUp(followUp));
+      for (const briefing of briefings) {
+        const sessionId = briefing.session_id ?? "";
+        byId.get(sessionId)?.briefings.push(toBriefing(briefing));
+      }
       return list;
     },
 
     deleteMemory(id) {
       const result = deleteSession.run(id);
       return Number(result.changes) > 0;
+    },
+
+    saveBriefingScript(sessionId, input) {
+      const now = new Date().toISOString();
+      const exists = sessionById.get(sessionId) as unknown as SessionRow | undefined;
+      if (!exists) throw new Error("The memory no longer exists.");
+      insertBriefingScript.run(sessionId, input.language, input.text, now);
+      const row = briefingForSession.get(sessionId, input.language) as unknown as BriefingRow | undefined;
+      if (!row) throw new Error("The briefing could not be read back.");
+      return toBriefing(row);
+    },
+
+    saveBriefingAudio(sessionId, language, input) {
+      const now = new Date().toISOString();
+      const result = updateBriefingAudio.run(input.audio, input.mimeType, now, sessionId, language);
+      if (Number(result.changes) === 0) throw new Error("The briefing has not been written yet.");
+      const row = briefingForSession.get(sessionId, language) as unknown as BriefingRow | undefined;
+      if (!row) throw new Error("The briefing could not be read back.");
+      return toBriefing(row);
+    },
+
+    getBriefingAudio(sessionId, language) {
+      const row = briefingAudio.get(sessionId, language) as unknown as BriefingAudioRow | undefined;
+      if (!row?.audio || !row.audio_mime) return null;
+      return { audio: row.audio, mimeType: row.audio_mime };
     },
 
     listPeople() {

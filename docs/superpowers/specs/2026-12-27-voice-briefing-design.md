@@ -161,17 +161,20 @@ New pure module `lib/briefing.ts` (no secret values):
   - Write in the requested language's own script (Bengali in Bengali script, Hindi in
     Devanagari, English in Latin). Keep names as they occur. Dates in words like
     "3 November". No markdown, lists, URLs or emoji.
-  - Optional performance-tag rules: allowed emotion tags `<happy>`, `<sad>`, `<angry>`,
-    `<fear>`, `<confused>`, `<whisper>`, `<shout>`; allowed sound tags `[LAUGH]`, `[CRY]`,
-    `[SIGH]`, `[COUGH]`. Use very sparingly; place an emotion before its sentence; at most
-    one emotion and 1–2 sounds per sentence; keep health updates calm and neutral; never
-    invent other tags or markup.
-- JSON schema: strict object with only `briefing: string`; response parsed with the same
-  fence/prose cleanup as extraction (`parseExtraction` style) and validated.
+  - Ask for plain text only: no tags or markup written by the model. A separate JSON field
+    `tone` is `"happy"` only when the saved memory clearly has good news (for example a
+    report is normal or someone is feeling better), otherwise `"neutral"`; health updates,
+    tests, medicines, symptoms, plans and unclear news use `"neutral"` so they stay calm.
+- JSON schema: strict object with `briefing: string` and `tone: "neutral" | "happy"`;
+  response parsed with the same fence/prose cleanup as extraction (`parseExtraction`
+  style) and validated.
+- `parseBriefing` strips any tags the model wrote anyway, then prepends `<happy>` at the
+  start only when `tone` is `"happy"` (so at most one gentle tag, only for clearly good
+  news).
 - `validateBriefingText(raw, language)` (name may vary):
   - Trim/collapse newlines and repeated spaces.
-  - Remove any `<...>` or `[...]` token that is not one of the 12 allowed tags; keep allowed
-    tags. Keep normal prose punctuation.
+  - Remove any `<...>` or `[...]` token except the app-added `<happy>`; keep normal prose
+    punctuation.
   - Reject if nothing but tags/punctuation remains.
   - Require letters in the target script: Bengali must contain at least one Bengali letter
     (U+0980–U+09FF), Hindi at least one Devanagari letter (U+0900–U+097F), English at least
@@ -180,14 +183,14 @@ New pure module `lib/briefing.ts` (no secret values):
   - Enforce ≤ 500 characters (count Unicode code points, as existing `cleanText` does). If
     over, trim at the last sentence end (`.`, `!`, `?`, `।`) or whitespace within 500; if
     still empty, reject.
-  - `stripBriefingTags(text)` removes all 12 tags and collapses spaces for the public
+  - `stripBriefingTags(text)` removes all tags and collapses spaces for the public
     fallback and is exported for tests.
 - Grounding is prompt-enforced: the input is the already source-checked saved memory (every
   event/follow-up quote is verified against the transcript) and the prompt forbids outside
   facts and medical advice. There is no separate mechanical fact checker in this
   milestone; the generated script is shown to the user on screen.
 - Server call (`lib/briefing-server.ts` or in route): same chat endpoint/model/flags as
-  extraction, temperature ~0.3, max tokens ~400; up to 3 attempts on timeout/network/429/
+  extraction, temperature ~0.2, max tokens ~800; up to 3 attempts on timeout/network/429/
   5xx or invalid script. Log only status/code/request_id, never the script or transcript.
 - On final failure: return 502 `{ error }`; do not store a row.
 
@@ -305,7 +308,8 @@ Saved from your recaps. Delete anything you don't want kept.
   - On `{ briefing, voiceError }`: show the text and the voice error with **Try again**
     (POST again; server reuses the saved script, so only TTS retries).
   - On request error: show the error and **Try again**.
-  - When audio is ready, render the text with `lang={briefing.language}` and a visible
+  - When audio is ready, render the stored text with any `<happy>` tag stripped so the words
+    match what is spoken, with `lang={briefing.language}` and a visible
     `<audio controls src={audioUrl} preload="metadata" aria-label="Voice briefing">`, plus
     a primary **Remind me now** button that calls `audio.play()`; button label becomes
     "Playing briefing…" while playing (play/pause/ended events). Show an inline error with

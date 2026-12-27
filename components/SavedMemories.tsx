@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { SavedEvent, SavedMemory } from "@/lib/memory";
 import { deleteMemoryById, loadMemories } from "@/lib/memory-client";
+import { BeforeCall } from "./BeforeCall";
 
 function savedAt(value: string): string {
   const date = new Date(value);
@@ -86,6 +87,8 @@ export function SavedMemories({ version }: { version: number }) {
         <h2 id="saved-title">What we remember</h2>
         <p className="hint">Saved from your recaps. Delete anything you don&rsquo;t want kept.</p>
       </div>
+
+      {memories.length > 0 && <BeforeCall key={memories[0].id} memory={memories[0]} />}
 
       {people.length > 0 && (
         <div className="people-map">

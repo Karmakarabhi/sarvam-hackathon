@@ -1,0 +1,83 @@
+import { isLanguageCode, type LanguageCode } from "./languages";
+import type { BriefingSummary } from "./memory";
+
+const LANGUAGE_KEY = "call-maa:briefing-language";
+const PHONE_KEY = "call-maa:maa-phone";
+
+export type BriefingResult = {
+  briefing: BriefingSummary;
+  voiceError?: string;
+};
+
+/** Asks the server to prepare (or reuse) the spoken briefing for a memory. */
+export async function prepareBriefing(memoryId: string, language: LanguageCode): Promise<BriefingResult> {
+  const response = await fetch(`/api/memories/${encodeURIComponent(memoryId)}/briefing`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ language }),
+  }).catch(() => {
+    throw new Error("Couldn't reach the app. Check your internet connection and try again.");
+  });
+  const body = await response.json().catch(() => null);
+  if (!response.ok || !body?.briefing) {
+    throw new Error(
+      typeof body?.error === "string" ? body.error : "This briefing couldn't be prepared. Try again.",
+    );
+  }
+  return {
+    briefing: body.briefing as BriefingSummary,
+    voiceError: typeof body.voiceError === "string" ? body.voiceError : undefined,
+  };
+}
+
+export function briefingAudioUrl(memoryId: string, language: LanguageCode): string {
+  return `/api/memories/${encodeURIComponent(memoryId)}/briefing?language=${encodeURIComponent(language)}`;
+}
+
+export function readBriefingLanguage(): LanguageCode | null {
+  try {
+    const value = window.localStorage.getItem(LANGUAGE_KEY);
+    return isLanguageCode(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+export function storeBriefingLanguage(language: LanguageCode): void {
+  try {
+    window.localStorage.setItem(LANGUAGE_KEY, language);
+  } catch {
+    // Private mode may block storage; the choice still works for this visit.
+  }
+}
+
+export function readPhone(): string {
+  try {
+    return window.localStorage.getItem(PHONE_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+export function storePhone(value: string): void {
+  try {
+    window.localStorage.setItem(PHONE_KEY, value);
+  } catch {
+    // Private mode may block storage; calling still works for this visit.
+  }
+}
+
+/** Keeps digits and an optional leading +, dropping spaces and punctuation. */
+export function sanitizePhone(value: string): string {
+  const digits = value.replace(/\D/g, "");
+  if (!digits) return "";
+  return (value.trim().startsWith("+") ? "+" : "") + digits;
+}
+
+export function isValidPhone(value: string): boolean {
+  return /^\+?\d{10,15}$/.test(sanitizePhone(value));
+}
+
+export function telHref(value: string): string {
+  return `tel:${sanitizePhone(value)}`;
+}

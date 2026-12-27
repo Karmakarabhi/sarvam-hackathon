@@ -66,6 +66,13 @@ export type SavedFollowUp = {
   createdAt: string;
 };
 
+export type BriefingSummary = {
+  language: LanguageCode;
+  text: string;
+  createdAt: string;
+  hasAudio: boolean;
+};
+
 export type SavedMemory = {
   id: string;
   transcript: string;
@@ -73,6 +80,7 @@ export type SavedMemory = {
   createdAt: string;
   events: SavedEvent[];
   followUps: SavedFollowUp[];
+  briefings: BriefingSummary[];
 };
 
 export const LIMITS = {
