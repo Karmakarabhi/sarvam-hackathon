@@ -4,6 +4,8 @@ Remember what your family told you, so the next call starts in the right place.
 
 Call Maa is being built for the Sarvam Year-End Hackathon, in the Call Family More track.
 
+[Watch the 18-second demo](https://files.catbox.moe/d1zw8y.mp4)
+
 ## What works today
 
 - Record a recap, or choose a voice note of up to 3 minutes.
