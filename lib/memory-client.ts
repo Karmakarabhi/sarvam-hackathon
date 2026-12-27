@@ -73,6 +73,44 @@ export async function loadMemories(): Promise<MemoryBook> {
   };
 }
 
+export type MemoryUpdateInput = {
+  transcript: string;
+  events: Array<{
+    id: string;
+    type: string;
+    date: string | null;
+    dateText: string | null;
+    person: string | null;
+  }>;
+  followUps: Array<{
+    id: string;
+    question: string;
+    person: string | null;
+  }>;
+};
+
+export type MemoryUpdateResult = {
+  memory: SavedMemory;
+  dropped: number;
+};
+
+/** Edits a saved memory in place (its briefings are cleared and regenerated). */
+export async function updateMemoryById(memoryId: string, input: MemoryUpdateInput): Promise<MemoryUpdateResult> {
+  const response = await fetch(`/api/memories/${encodeURIComponent(memoryId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  }).catch(() => {
+    throw new Error("Couldn't reach the app. Check your internet connection and try again.");
+  });
+  const body = await readJson<{ memory?: SavedMemory; dropped?: number }>(
+    response,
+    "This memory couldn't be updated. Try again.",
+  );
+  if (!body.memory) throw new Error("This memory couldn't be updated. Try again.");
+  return { memory: body.memory, dropped: Number(body.dropped) || 0 };
+}
+
 /** Answers "Who is this?" for a person in the people map. */
 export async function updatePersonRelationship(personId: string, relationship: string): Promise<SavedPerson> {
   const response = await fetch(`/api/people/${encodeURIComponent(personId)}`, {

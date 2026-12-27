@@ -24,6 +24,13 @@ export type SaveMemoryInput = {
   followUps: DraftFollowUp[];
 };
 
+export type UpdateMemoryInput = {
+  transcript: string;
+  language: LanguageCode;
+  events: DraftEvent[];
+  followUps: DraftFollowUp[];
+};
+
 export type BriefingAudio = {
   audio: Uint8Array;
   mimeType: string;
@@ -31,6 +38,7 @@ export type BriefingAudio = {
 
 export type MemoryStore = {
   saveMemory(input: SaveMemoryInput): SavedMemory;
+  updateMemory(id: string, input: UpdateMemoryInput): SavedMemory | null;
   getMemory(id: string): SavedMemory | null;
   listMemories(): SavedMemory[];
   deleteMemory(id: string): boolean;
@@ -247,6 +255,10 @@ export function openStore(file: string): MemoryStore {
   const insertFollowUp = db.prepare(
     "INSERT INTO follow_ups (id, session_id, question, status, person_id, person_name, quote, created_at) VALUES (?, ?, ?, 'open', ?, ?, ?, ?)",
   );
+  const updateSession = db.prepare("UPDATE sessions SET transcript = ?, language = ? WHERE id = ?");
+  const deleteEventsForSession = db.prepare("DELETE FROM events WHERE session_id = ?");
+  const deleteFollowUpsForSession = db.prepare("DELETE FROM follow_ups WHERE session_id = ?");
+  const deleteBriefingsForSession = db.prepare("DELETE FROM briefings WHERE session_id = ?");
   const deleteSession = db.prepare("DELETE FROM sessions WHERE id = ?");
 
   function hydrate(session: SessionRow): SavedMemory {
@@ -342,6 +354,68 @@ export function openStore(file: string): MemoryStore {
       const session = sessionById.get(sessionId) as unknown as SessionRow | undefined;
       if (!session) throw new Error("The saved memory could not be read back.");
       return hydrate(session);
+    },
+
+    updateMemory(id, input) {
+      const existing = sessionById.get(id) as unknown as SessionRow | undefined;
+      if (!existing) return null;
+      const now = new Date().toISOString();
+
+      const findPerson = (name: string) => {
+        const key = normalizeName(name);
+        if (!key) return null;
+        const row = personByKey.get(key) as unknown as PersonRow | undefined;
+        return row ? { id: row.id, name: row.name } : null;
+      };
+
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        updateSession.run(input.transcript, input.language, id);
+        deleteEventsForSession.run(id);
+        deleteFollowUpsForSession.run(id);
+        // Edited memories need fresh briefings so no stale audio is played.
+        deleteBriefingsForSession.run(id);
+
+        for (const event of input.events) {
+          const person = event.person ? findPerson(event.person) : null;
+          insertEvent.run(
+            randomUUID(),
+            id,
+            event.type,
+            event.date,
+            event.dateText,
+            person?.id ?? null,
+            person?.name ?? event.person ?? null,
+            event.quote,
+            now,
+          );
+        }
+
+        for (const followUp of input.followUps) {
+          const person = followUp.person ? findPerson(followUp.person) : null;
+          insertFollowUp.run(
+            randomUUID(),
+            id,
+            followUp.question,
+            person?.id ?? null,
+            person?.name ?? followUp.person ?? null,
+            followUp.quote,
+            now,
+          );
+        }
+
+        db.exec("COMMIT");
+      } catch (error) {
+        try {
+          db.exec("ROLLBACK");
+        } catch {
+          // Keep the original error if the transaction already closed.
+        }
+        throw error;
+      }
+
+      const session = sessionById.get(id) as unknown as SessionRow | undefined;
+      return session ? hydrate(session) : null;
     },
 
     getMemory(id) {

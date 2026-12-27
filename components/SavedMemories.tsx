@@ -2,8 +2,14 @@
 
 import { useEffect, useRef, useState } from "react";
 import { LIMITS, type SavedEvent, type SavedMemory, type SavedPerson } from "@/lib/memory";
-import { deleteMemoryById, loadMemories, updatePersonRelationship } from "@/lib/memory-client";
+import {
+  deleteMemoryById,
+  loadMemories,
+  updatePersonRelationship,
+  type MemoryUpdateResult,
+} from "@/lib/memory-client";
 import { BeforeCall } from "./BeforeCall";
+import { MemoryEditor } from "./MemoryEditor";
 
 function savedAt(value: string): string {
   const date = new Date(value);
@@ -43,6 +49,9 @@ export function SavedMemories({ version }: { version: number }) {
   const [whoDrafts, setWhoDrafts] = useState<Record<string, string>>({});
   const [savingPerson, setSavingPerson] = useState<string | null>(null);
   const [whoError, setWhoError] = useState<{ id: string; message: string } | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [updateNote, setUpdateNote] = useState("");
+  const [briefingEpoch, setBriefingEpoch] = useState(0);
   const generation = useRef(0);
 
   useEffect(() => {
@@ -75,6 +84,8 @@ export function SavedMemories({ version }: { version: number }) {
       await deleteMemoryById(memory.id);
       // Invalidate any load already in flight, then reload the saved list.
       generation.current++;
+      if (editingId === memory.id) setEditingId(null);
+      setUpdateNote("");
       setMemories((current) => current.filter((item) => item.id !== memory.id));
       setAttempt((value) => value + 1);
     } catch (reason) {
@@ -82,6 +93,18 @@ export function SavedMemories({ version }: { version: number }) {
     } finally {
       setDeleting(null);
     }
+  }
+
+  function handleEdited(result: MemoryUpdateResult) {
+    const wasLatest = memories[0]?.id === result.memory.id;
+    setEditingId(null);
+    setMemories((current) => current.map((item) => (item.id === result.memory.id ? result.memory : item)));
+    setUpdateNote(
+      result.dropped > 0
+        ? `Memory updated. ${result.dropped} ${result.dropped === 1 ? "point was" : "points were"} removed because the source words didn't match the transcript.`
+        : "Memory updated. Its voice briefing will be prepared again.",
+    );
+    if (wasLatest) setBriefingEpoch((value) => value + 1);
   }
 
   async function saveWho(person: SavedPerson) {
@@ -113,10 +136,18 @@ export function SavedMemories({ version }: { version: number }) {
     <section className="saved" aria-labelledby="saved-title">
       <div className="section-head">
         <h2 id="saved-title">What we remember</h2>
-        <p className="hint">Saved from your recaps. Delete anything you don&rsquo;t want kept.</p>
+        <p className="hint">Saved from your recaps. Edit or delete anything you don&rsquo;t want kept.</p>
       </div>
 
-      {memories.length > 0 && <BeforeCall key={memories[0].id} memory={memories[0]} />}
+      {memories.length > 0 && (
+        <BeforeCall key={`${memories[0].id}:${briefingEpoch}`} memory={memories[0]} />
+      )}
+
+      {updateNote && (
+        <p className="saved-note" role="status">
+          {updateNote}
+        </p>
+      )}
 
       {people.length > 0 && (
         <div className="people-map">
@@ -199,61 +230,83 @@ export function SavedMemories({ version }: { version: number }) {
           <article className="memory" key={memory.id}>
             <header className="memory-head">
               <p className="memory-date">{savedAt(memory.createdAt)}</p>
-              <button
-                type="button"
-                className="plain remove"
-                disabled={deleting !== null}
-                aria-label={`Delete memory from ${savedAt(memory.createdAt)}`}
-                onClick={() => void remove(memory)}
-              >
-                {deleting === memory.id ? "Deleting…" : "Delete memory"}
-              </button>
+              <div className="memory-actions">
+                {editingId !== memory.id && (
+                  <button
+                    type="button"
+                    className="plain remove"
+                    disabled={deleting !== null}
+                    aria-label={`Edit memory from ${savedAt(memory.createdAt)}`}
+                    onClick={() => {
+                      setEditingId(memory.id);
+                      setUpdateNote("");
+                    }}
+                  >
+                    Edit memory
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="plain remove"
+                  disabled={deleting !== null}
+                  aria-label={`Delete memory from ${savedAt(memory.createdAt)}`}
+                  onClick={() => void remove(memory)}
+                >
+                  {deleting === memory.id ? "Deleting…" : "Delete memory"}
+                </button>
+              </div>
             </header>
 
-            <details className="transcript">
-              <summary>What was said</summary>
-              <p lang={memory.language}>{memory.transcript}</p>
-            </details>
+            {editingId === memory.id ? (
+              <MemoryEditor memory={memory} onCancel={() => setEditingId(null)} onSaved={handleEdited} />
+            ) : (
+              <>
+                <details className="transcript">
+                  <summary>What was said</summary>
+                  <p lang={memory.language}>{memory.transcript}</p>
+                </details>
 
-            {memory.events.length > 0 && (
-              <div className="memory-group">
-                <h3>Events</h3>
-                <ul className="facts">
-                  {memory.events.map((event) => {
-                    const when = whenText(event);
-                    const meta = [when, event.person].filter(Boolean).join(" · ");
-                    return (
-                      <li key={event.id}>
-                        <p className="fact-line">
-                          <strong>{event.type}</strong>
-                        </p>
-                        {meta && <p className="fact-meta">{meta}</p>}
-                        <p className="fact-quote">&ldquo;{event.quote}&rdquo;</p>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            )}
+                {memory.events.length > 0 && (
+                  <div className="memory-group">
+                    <h3>Events</h3>
+                    <ul className="facts">
+                      {memory.events.map((event) => {
+                        const when = whenText(event);
+                        const meta = [when, event.person].filter(Boolean).join(" · ");
+                        return (
+                          <li key={event.id}>
+                            <p className="fact-line">
+                              <strong>{event.type}</strong>
+                            </p>
+                            {meta && <p className="fact-meta">{meta}</p>}
+                            <p className="fact-quote">&ldquo;{event.quote}&rdquo;</p>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                )}
 
-            {memory.followUps.length > 0 && (
-              <div className="memory-group">
-                <h3>Questions for your next call</h3>
-                <ul className="facts">
-                  {memory.followUps.map((followUp) => {
-                    const meta = [followUp.person, statusText(followUp.status)].filter(Boolean).join(" · ");
-                    return (
-                      <li key={followUp.id}>
-                        <p className="fact-line">
-                          <strong>{followUp.question}</strong>
-                        </p>
-                        {meta && <p className="fact-meta">{meta}</p>}
-                        <p className="fact-quote">&ldquo;{followUp.quote}&rdquo;</p>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
+                {memory.followUps.length > 0 && (
+                  <div className="memory-group">
+                    <h3>Questions for your next call</h3>
+                    <ul className="facts">
+                      {memory.followUps.map((followUp) => {
+                        const meta = [followUp.person, statusText(followUp.status)].filter(Boolean).join(" · ");
+                        return (
+                          <li key={followUp.id}>
+                            <p className="fact-line">
+                              <strong>{followUp.question}</strong>
+                            </p>
+                            {meta && <p className="fact-meta">{meta}</p>}
+                            <p className="fact-quote">&ldquo;{followUp.quote}&rdquo;</p>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                )}
+              </>
             )}
           </article>
         ))}

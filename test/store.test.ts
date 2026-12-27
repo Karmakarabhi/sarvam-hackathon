@@ -194,6 +194,74 @@ test("briefings are stored per language, listed without bytes and deleted with t
   }
 });
 
+test("updateMemory replaces transcript, events and follow-ups and clears stale briefings", () => {
+  const { store, file, cleanup } = tempStore();
+  try {
+    const memory = store.saveMemory(sample());
+    const [person] = store.listPeople();
+    store.saveBriefingScript(memory.id, { language: "bn-IN", text: "পুরনো ব্রিফিং" });
+    store.saveBriefingAudio(memory.id, "bn-IN", {
+      audio: new Uint8Array([1, 2, 3]),
+      mimeType: "audio/mpeg",
+    });
+
+    const updated = store.updateMemory(memory.id, {
+      transcript: "Mita di had a sugar test this morning. Ask how it went.",
+      language: "bn-IN",
+      events: [
+        {
+          type: "sugar test",
+          date: "2026-12-27",
+          dateText: "this morning",
+          person: "Mita di",
+          quote: "Mita di had a sugar test this morning",
+        },
+      ],
+      followUps: [{ question: "How did the sugar test go?", person: "Mita di", quote: "Ask how it went" }],
+    });
+
+    assert.ok(updated);
+    assert.equal(updated.transcript, "Mita di had a sugar test this morning. Ask how it went.");
+    assert.equal(updated.events.length, 1);
+    assert.equal(updated.events[0].type, "sugar test");
+    assert.equal(updated.events[0].person, "Mita di");
+    assert.equal(updated.events[0].personId, person.id);
+    assert.equal(updated.followUps.length, 1);
+    assert.equal(updated.followUps[0].question, "How did the sugar test go?");
+    assert.deepEqual(updated.briefings, []);
+    assert.equal(store.getBriefingAudio(memory.id, "bn-IN"), null);
+    assert.equal(store.getMemory(memory.id)?.events.length, 1);
+    assert.equal(store.listPeople().length, 1);
+
+    const updatedAgain = store.updateMemory(memory.id, {
+      transcript: "Mita di had a sugar test this morning. Ask how it went.",
+      language: "bn-IN",
+      events: [],
+      followUps: [],
+    });
+    assert.equal(updatedAgain?.events.length, 0);
+    assert.equal(updatedAgain?.followUps.length, 0);
+
+    assert.equal(
+      store.updateMemory("missing", { transcript: "x", language: "bn-IN", events: [], followUps: [] }),
+      null,
+    );
+
+    // The updated memory survives a restart.
+    store.close();
+    const reopened = openStore(file);
+    try {
+      const read = reopened.getMemory(memory.id);
+      assert.equal(read?.events.length, 0);
+      assert.equal(read?.transcript, "Mita di had a sugar test this morning. Ask how it went.");
+    } finally {
+      reopened.close();
+    }
+  } finally {
+    rmSync(path.dirname(file), { recursive: true, force: true });
+  }
+});
+
 test("a person's relationship can be set once and kept with the people map", () => {
   const { store, file } = tempStore();
   try {

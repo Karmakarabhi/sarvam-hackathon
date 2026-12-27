@@ -14,6 +14,7 @@ import {
 } from "@/lib/briefing-client";
 import { LANGUAGES, type LanguageCode } from "@/lib/languages";
 import type { BriefingSummary, SavedMemory } from "@/lib/memory";
+import { Reminder } from "./Reminder";
 
 type Phase = "resolving" | "preparing" | "ready" | "voice-error" | "error";
 
@@ -33,11 +34,23 @@ export function BeforeCall({ memory }: { memory: SavedMemory }) {
   const audioRef = useRef<HTMLAudioElement>(null);
   const runRef = useRef(0);
   const preparedRef = useRef(new Map<string, BriefingSummary>());
+  const autoPlayRef = useRef(false);
 
   useEffect(() => {
     const storedLanguage = readBriefingLanguage();
     if (storedLanguage) setLanguage(storedLanguage);
     setPhone(readPhone());
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("play") === "latest") {
+      autoPlayRef.current = true;
+      params.delete("play");
+      const query = params.toString();
+      window.history.replaceState(
+        null,
+        "",
+        `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`,
+      );
+    }
     setMounted(true);
     return () => {
       runRef.current++;
@@ -131,6 +144,17 @@ export function BeforeCall({ memory }: { memory: SavedMemory }) {
   const validPhone = isValidPhone(phone);
   const showText = briefing !== null && briefing.language === language;
   const ready = phase === "ready" && showText && briefing !== null && briefing.hasAudio;
+
+  useEffect(() => {
+    if (!ready || !autoPlayRef.current) return;
+    autoPlayRef.current = false;
+    const audio = audioRef.current;
+    if (!audio) return;
+    void audio.play().catch(() => {
+      // Browsers may block autoplay after a reminder opens the app; the
+      // Remind me now button is still right there.
+    });
+  }, [ready]);
 
   return (
     <section className="before-call" aria-labelledby="before-call-title">
@@ -254,6 +278,8 @@ export function BeforeCall({ memory }: { memory: SavedMemory }) {
           </button>
         )}
       </div>
+
+      <Reminder memoryId={memory.id} language={language} />
     </section>
   );
 }

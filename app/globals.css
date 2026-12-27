@@ -511,6 +511,27 @@ h1 {
   opacity: 1;
 }
 
+.reminder {
+  margin-top: 1rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--line);
+}
+
+.reminder-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.4rem 1rem;
+}
+
+.reminder-field input {
+  width: 8.5rem;
+}
+
+.reminder .field-hint {
+  margin-top: 0.45rem;
+}
+
 .people-map h3,
 .memory-group h3 {
   font-size: 1rem;
@@ -619,6 +640,42 @@ h1 {
   color: var(--ink-soft);
   font-size: 0.9rem;
   font-weight: 600;
+}
+
+.memory-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 1rem;
+}
+
+.memory-actions .remove {
+  margin-top: 0;
+}
+
+.memory-editor {
+  margin-top: 0.75rem;
+}
+
+.memory-editor .field textarea {
+  width: 100%;
+  min-height: 6rem;
+  padding: 0.45rem 0.6rem;
+  border: 1.5px solid var(--line);
+  border-radius: 0.35rem;
+  background: var(--cotton);
+  font-size: 1rem;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.memory-editor .field textarea:focus-visible {
+  border-color: var(--ink);
+  outline-offset: 2px;
+}
+
+.memory-editor .review-group {
+  margin-top: 1.25rem;
 }
 
 .transcript {

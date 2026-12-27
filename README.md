@@ -32,8 +32,10 @@ Call Maa sits between one call and the next:
    - Pick **বাংলা** (default), **हिन्दी** or **English**; each language is prepared once and kept with its memory.
    - **Remind me now** plays the stored clip instantly, with the same words shown on screen and an **AI-generated voice** label.
    - **Call Maa** opens the phone dialler with the number saved on this device.
+   - **Call reminder** — choose a time, allow notifications, and Call Maa shows a reminder while the app is open; tapping it opens the briefing and starts playback. **Add to calendar** downloads a ready-to-add `.ics` reminder with the app link.
    - Open questions from earlier recaps are carried into the latest briefing.
-6. **People and memories** — every saved memory stays below, with its transcript, events, follow-up questions and source quotes. Deleting a memory removes its transcript, events, follow-ups and briefings together.
+6. **People and memories** — every saved memory stays below, with its transcript, events, follow-up questions and source quotes. Use **Edit memory** to edit the transcript, change or remove events and follow-ups in place; quotes are re-checked against the edited transcript and stale briefings are cleared automatically. Deleting a memory removes its transcript, events, follow-ups and briefings together.
+7. **Installable** — a web app manifest, icons and service worker let Call Maa be added to a phone's home screen like an app.
 
 ![Checking extracted people and events against the transcript before saving](docs/screenshots/review.png)
 
@@ -67,10 +69,12 @@ Browser (Next.js App Router + React)
   ├─ POST /api/transcribe ───────────► Saaras v4 speech-to-text
   ├─ POST /api/extract ──────────────► Sarvam 105B – structured extraction
   ├─ POST /api/memories ─────────────► SQLite: memory, people, events, follow-ups
+  ├─ PATCH /api/memories/[id] ───────► edit saved transcript/events/follow-ups (re-checks quotes)
   ├─ PATCH /api/people/[id] ─────────► "Who is this?" relationship
   ├─ POST /api/memories/[id]/briefing ► 105B script → early-access TTS (or Bulbul)
   │                                     → SQLite: briefing text + MP3
-  └─ GET  /api/memories/[id]/briefing ► stored MP3
+  ├─ GET  /api/memories/[id]/briefing ► stored MP3
+  └─ /manifest.webmanifest + /sw.js ─► installable PWA + reminder notifications
 ```
 
 - **Stack:** Next.js 16.5 (App Router), React 19, TypeScript strict, plain CSS, Node's built-in `node:sqlite`.
@@ -80,7 +84,7 @@ Browser (Next.js App Router + React)
   - `app/` — page and API route handlers
   - `components/` — recorder, extraction review, saved memories and the **Before you call** panel
   - `lib/` — extraction validation, briefing prompt/validation, TTS with fallback, SQLite store, Vercel Blob snapshot
-  - `test/` — 45 unit tests for validation, quote matching, audio splitting, store/briefings and TTS fallback
+  - `test/` — 46 unit tests for validation, quote matching, audio splitting, store/briefings and TTS fallback
   - `docs/superpowers/specs/` — design notes
   - `sarvam-check.mjs` — minimal Sarvam SDK smoke check
 
@@ -132,7 +136,7 @@ The app is deployed on Vercel at [callmaa.karmakarabhi.in](https://callmaa.karma
 ## Verify it
 
 ```bash
-npm test          # 45 tests: extraction grounding, briefing validation, audio splitting/WAV, store, TTS fallback
+npm test          # 46 tests: extraction grounding, briefing validation, audio splitting/WAV, store, TTS fallback
 npm run typecheck
 npm run build
 ```
@@ -143,7 +147,7 @@ Covered behaviours include:
 - Unsupported items and model-guessed relationships are dropped; valid people are reused rather than duplicated.
 - Briefing scripts are checked for target script, length and safe tags; allowed tags are stripped for the Bulbul fallback.
 - Early-access TTS failure automatically falls back to public Bulbul; a friendly error appears only if both fail.
-- Deleting a memory cascades to its briefings and keeps the people directory.
+- Editing a saved memory replaces its transcript/events/follow-ups atomically and clears stale briefings; deleting a memory cascades to its briefings and keeps the people directory.
 
 ## Privacy
 
@@ -154,6 +158,5 @@ Get your family's permission before adding their voice. Never commit real record
 ## Roadmap
 
 - A briefing-first home screen with a voice-assistant loop ("How did the call with Maa go?"), plus **Ask Call Maa** voice questions over saved memories.
-- Installable PWA with call-time reminders/notifications.
-- In-place editing of saved events and questions after saving.
+- Web-push reminders that fire even when Call Maa is not open.
 - Optional inputs: prescription photos via Document AI, WhatsApp voice notes, and shared family groups.
