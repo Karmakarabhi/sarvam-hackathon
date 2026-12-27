@@ -194,6 +194,44 @@ test("briefings are stored per language, listed without bytes and deleted with t
   }
 });
 
+test("a person's relationship can be set once and kept with the people map", () => {
+  const { store, file } = tempStore();
+  try {
+    store.saveMemory(sample());
+    const [person] = store.listPeople();
+    assert.equal(person.relationship, null);
+
+    const updated = store.setPersonRelationship(person.id, "neighbour");
+    assert.equal(updated?.id, person.id);
+    assert.equal(updated?.name, "Mita di");
+    assert.equal(updated?.relationship, "neighbour");
+    assert.equal(store.setPersonRelationship("missing", "friend"), null);
+    assert.equal(store.listPeople()[0].relationship, "neighbour");
+
+    // The relationship survives a restart and later memories reuse it.
+    store.close();
+    const reopened = openStore(file);
+    try {
+      assert.equal(reopened.listPeople()[0].relationship, "neighbour");
+      const second = reopened.saveMemory(
+        sample({
+          transcript: "Mita di came again.",
+          people: [{ name: "Mita di", relationship: null, quote: "Mita di came again" }],
+          events: [],
+          followUps: [],
+        }),
+      );
+      assert.ok(second.id);
+      assert.equal(reopened.listPeople()[0].relationship, "neighbour");
+      assert.equal(reopened.setPersonRelationship(person.id, "family friend")?.relationship, "family friend");
+    } finally {
+      reopened.close();
+    }
+  } finally {
+    rmSync(path.dirname(file), { recursive: true, force: true });
+  }
+});
+
 test("briefing writes require an existing memory and an existing script", () => {
   const { store, cleanup } = tempStore();
   try {

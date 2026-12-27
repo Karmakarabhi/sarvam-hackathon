@@ -4,6 +4,11 @@ import type { SavedMemory } from "./memory";
 export const MAX_BRIEFING_CHARS = 500;
 
 export type BriefingTone = "neutral" | "happy";
+export type EarlierFollowUp = { question: string; person: string | null };
+
+function questionKey(question: string): string {
+  return question.replace(/\s+/g, " ").trim().toLowerCase();
+}
 
 /** JSON schema sent to Sarvam 105B for the spoken briefing script. */
 export const BRIEFING_SCHEMA = {
@@ -70,9 +75,15 @@ export function buildBriefingMessages(input: {
   memory: Pick<SavedMemory, "transcript" | "language" | "events" | "followUps">;
   briefingLanguage: LanguageCode;
   today: string;
+  earlierFollowUps?: EarlierFollowUp[];
 }): { role: "system" | "user"; content: string }[] {
   const target = TARGET_LANGUAGES[input.briefingLanguage];
-  const system = [
+  const currentQuestions = new Set(input.memory.followUps.map((followUp) => questionKey(followUp.question)));
+  const earlier = (input.earlierFollowUps ?? [])
+    .filter((followUp) => followUp.question.trim() && !currentQuestions.has(questionKey(followUp.question)))
+    .slice(0, 5);
+
+  const rules = [
     'You write the voice briefing for "Call Maa", an app for someone who lives away from their mother ("Maa").',
     "The user has saved a recap of what the family told them. Write a short spoken briefing to listen to just before calling Maa.",
     "",
@@ -83,8 +94,16 @@ export function buildBriefingMessages(input: {
     "- Sound like a caring friend: warm, calm and gentle. If something is unclear or unconfirmed, suggest asking Maa or the doctor. Never guess.",
     `- ${target.rule}`,
     "- Use plain text only: no markdown, lists, links, emoji, quotation marks or voice tags/markup.",
+  ];
+  if (earlier.length > 0) {
+    rules.push(
+      "- Earlier open questions may be listed. If one still fits naturally and there is room, carry at most one of them into the briefing as something worth asking; never repeat a question that is already covered by this memory.",
+    );
+  }
+  rules.push(
     '- Reply with compact JSON only: {"briefing": "...", "tone": "neutral"}. "tone" is "happy" only when the saved memory clearly has good news (such as a test report being normal, or someone feeling better), and "neutral" otherwise. Use "neutral" for health updates, tests, medicines, symptoms, plans and unclear news, so health updates stay calm.',
-  ].join("\n");
+  );
+  const system = rules.join("\n");
 
   const memory = input.memory;
   const user = [
@@ -101,6 +120,15 @@ export function buildBriefingMessages(input: {
     "Follow-ups:",
     ...(memory.followUps.length > 0 ? memory.followUps.map(followUpLine) : ["- none"]),
     "</memory>",
+    ...(earlier.length > 0
+      ? [
+          "",
+          "Still open from earlier recaps (carry at most one if it fits):",
+          ...earlier.map(
+            (followUp) => `- ${followUp.question}${followUp.person ? ` (about ${followUp.person})` : ""}`,
+          ),
+        ]
+      : []),
     "",
     `Write the briefing in ${target.name} as JSON.`,
   ].join("\n");

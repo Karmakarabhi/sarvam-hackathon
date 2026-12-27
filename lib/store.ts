@@ -35,6 +35,7 @@ export type MemoryStore = {
   listMemories(): SavedMemory[];
   deleteMemory(id: string): boolean;
   listPeople(): SavedPerson[];
+  setPersonRelationship(personId: string, relationship: string | null): SavedPerson | null;
   saveBriefingScript(sessionId: string, input: { language: LanguageCode; text: string }): BriefingSummary;
   saveBriefingAudio(sessionId: string, language: LanguageCode, audio: BriefingAudio): BriefingSummary;
   getBriefingAudio(sessionId: string, language: LanguageCode): BriefingAudio | null;
@@ -233,6 +234,8 @@ export function openStore(file: string): MemoryStore {
   );
   const allPeople = db.prepare("SELECT id, name, name_key, relationship, created_at FROM people ORDER BY created_at, rowid");
   const personByKey = db.prepare("SELECT id, name, name_key, relationship, created_at FROM people WHERE name_key = ?");
+  const personById = db.prepare("SELECT id, name, name_key, relationship, created_at FROM people WHERE id = ?");
+  const setRelationship = db.prepare("UPDATE people SET relationship = ? WHERE id = ?");
   const insertSession = db.prepare("INSERT INTO sessions (id, transcript, language, created_at) VALUES (?, ?, ?, ?)");
   const insertPerson = db.prepare(
     "INSERT INTO people (id, name, name_key, relationship, created_at) VALUES (?, ?, ?, ?, ?)",
@@ -406,6 +409,13 @@ export function openStore(file: string): MemoryStore {
 
     listPeople() {
       return (allPeople.all() as unknown as PersonRow[]).map(toPerson);
+    },
+
+    setPersonRelationship(personId, relationship) {
+      const result = setRelationship.run(relationship, personId);
+      if (Number(result.changes) === 0) return null;
+      const row = personById.get(personId) as unknown as PersonRow | undefined;
+      return row ? toPerson(row) : null;
     },
 
     close() {

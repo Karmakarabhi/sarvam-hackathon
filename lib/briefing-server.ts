@@ -1,4 +1,9 @@
-import { BRIEFING_SCHEMA, buildBriefingMessages, parseBriefing } from "./briefing.ts";
+import {
+  BRIEFING_SCHEMA,
+  buildBriefingMessages,
+  parseBriefing,
+  type EarlierFollowUp,
+} from "./briefing.ts";
 import type { LanguageCode } from "./languages";
 import { todayInIndia, type SavedMemory } from "./memory.ts";
 
@@ -27,11 +32,13 @@ export async function writeBriefingScript(input: {
   language: LanguageCode;
   apiKey: string;
   today?: string;
+  earlierFollowUps?: EarlierFollowUp[];
 }): Promise<string> {
   const messages = buildBriefingMessages({
     memory: input.memory,
     briefingLanguage: input.language,
     today: input.today ?? todayInIndia(),
+    earlierFollowUps: input.earlierFollowUps,
   });
   const payload = JSON.stringify({
     model: MODEL,

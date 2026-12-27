@@ -73,6 +73,20 @@ export async function loadMemories(): Promise<MemoryBook> {
   };
 }
 
+/** Answers "Who is this?" for a person in the people map. */
+export async function updatePersonRelationship(personId: string, relationship: string): Promise<SavedPerson> {
+  const response = await fetch(`/api/people/${encodeURIComponent(personId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ relationship }),
+  }).catch(() => {
+    throw new Error("Couldn't reach the app. Check your internet connection and try again.");
+  });
+  const body = await readJson<{ person?: SavedPerson }>(response, "This person couldn't be updated. Try again.");
+  if (!body.person) throw new Error("This person couldn't be updated. Try again.");
+  return body.person;
+}
+
 export async function deleteMemoryById(id: string): Promise<void> {
   const response = await fetch(`/api/memories/${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => {
     throw new Error("Couldn't reach the app. Check your internet connection and try again.");

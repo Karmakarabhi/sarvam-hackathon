@@ -43,10 +43,17 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     const state = await readMemoryStore((store) => {
       const memory = store.getMemory(id);
       if (!memory) return { found: false as const };
+      const earlierFollowUps = store
+        .listMemories()
+        .filter((item) => item.id !== id)
+        .flatMap((item) => item.followUps)
+        .filter((followUp) => followUp.status === "open")
+        .map(({ question, person }) => ({ question, person }));
       return {
         found: true as const,
         memory,
         existing: memory.briefings.find((briefing) => briefing.language === language) ?? null,
+        earlierFollowUps,
       };
     });
     if (!state.found) return fail("That memory no longer exists.", 404);
@@ -66,7 +73,12 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       }
       let text: string;
       try {
-        text = await writeBriefingScript({ memory: state.memory, language, apiKey });
+        text = await writeBriefingScript({
+          memory: state.memory,
+          language,
+          apiKey,
+          earlierFollowUps: state.earlierFollowUps,
+        });
       } catch (error) {
         console.error("Could not write briefing script", error instanceof Error ? error.message : "unknown");
         return fail("The briefing couldn't be written right now. Try again.", 502);

@@ -10,7 +10,9 @@ Call Maa is being built for the Sarvam Year-End Hackathon, in the Call Family Mo
 - Read it back in Bengali, Hindi or English, including mixed speech such as Bengali with English words.
 - Fix anything misheard, then tap **Remember this** to pull out people, events with dates, and questions for the next call. Each point shows the words it came from.
 - Check, edit or remove any point before saving. Saved memories and the people you have mentioned appear below, and you can delete a memory at any time.
+- A simple **People** map lists everyone mentioned. For a new name it asks **"Who is this?"** once; the relationship is remembered for later recaps.
 - Each saved recap gets a **Before you call** voice briefing of about 20 seconds with the same words on screen. Tap **Remind me now** to play it, or **Call Maa** to open your phone dialler with the number you saved on this device. The voice is marked as AI-generated.
+- Open questions from earlier recaps are carried into the next voice briefing, so nothing worth asking is forgotten.
 - Pick the briefing language: Bengali (default), Hindi or English. Each language is prepared once and kept with its memory; deleting a memory deletes its briefings too.
 
 Next: asking who a new name is, and carrying unanswered questions into the next briefing.
@@ -19,7 +21,7 @@ Next: asking who a new name is, and carrying unanswered questions into the next 
 
 **Saaras v4** (speech to text) writes down the audio. The instant API accepts up to 30 seconds per request, so the browser splits longer audio at quiet moments and joins the results.
 
-**Sarvam 105B** (chat) reads the transcript and returns people (name, relationship), events (type, date, person) and follow-ups (question), each tied to the exact words it came from. The server checks every quote and person name against the transcript and drops anything that isn't there. If the reply comes back unusable, the app asks again. It also writes the short spoken briefing from the saved memory, using only what the family said.
+**Sarvam 105B** (chat) reads the transcript and returns people (name, relationship), events (type, date, person) and follow-ups (question), each tied to the exact words it came from. The server checks every quote and person name against the transcript and drops anything that isn't there. If the reply comes back unusable, the app asks again. It also writes the short spoken briefing from the saved memory (and carries over still-open questions from earlier recaps), using only what the family said.
 
 **Sarvam's latest TTS model** (early access, configured through private environment variables) speaks the briefing; if it is not configured or fails, the app falls back to public **Bulbul** with performance tags removed. Briefings are generated ahead of time when a memory is saved, stored as text and MP3 with that memory, and played from the saved copy, so playback never waits on text-to-speech.
 

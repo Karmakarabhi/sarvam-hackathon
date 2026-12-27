@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { SavedEvent, SavedMemory } from "@/lib/memory";
-import { deleteMemoryById, loadMemories } from "@/lib/memory-client";
+import { LIMITS, type SavedEvent, type SavedMemory, type SavedPerson } from "@/lib/memory";
+import { deleteMemoryById, loadMemories, updatePersonRelationship } from "@/lib/memory-client";
 import { BeforeCall } from "./BeforeCall";
 
 function savedAt(value: string): string {
@@ -35,11 +35,14 @@ function whenText(event: SavedEvent): string | null {
 
 export function SavedMemories({ version }: { version: number }) {
   const [memories, setMemories] = useState<SavedMemory[]>([]);
-  const [people, setPeople] = useState<{ id: string; name: string; relationship: string | null }[]>([]);
+  const [people, setPeople] = useState<SavedPerson[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [deleting, setDeleting] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [whoDrafts, setWhoDrafts] = useState<Record<string, string>>({});
+  const [savingPerson, setSavingPerson] = useState<string | null>(null);
+  const [whoError, setWhoError] = useState<{ id: string; message: string } | null>(null);
   const generation = useRef(0);
 
   useEffect(() => {
@@ -81,6 +84,31 @@ export function SavedMemories({ version }: { version: number }) {
     }
   }
 
+  async function saveWho(person: SavedPerson) {
+    const relationship = (whoDrafts[person.id] ?? "").replace(/\s+/g, " ").trim();
+    if (!relationship) return;
+    setSavingPerson(person.id);
+    setWhoError(null);
+    try {
+      const updated = await updatePersonRelationship(person.id, relationship);
+      setPeople((current) => current.map((item) => (item.id === updated.id ? updated : item)));
+      setWhoDrafts((current) => {
+        const next = { ...current };
+        delete next[person.id];
+        return next;
+      });
+    } catch (reason) {
+      setWhoError({
+        id: person.id,
+        message: reason instanceof Error ? reason.message : "This person couldn't be updated. Try again.",
+      });
+    } finally {
+      setSavingPerson(null);
+    }
+  }
+
+  const unknownPeople = people.filter((person) => !person.relationship);
+
   return (
     <section className="saved" aria-labelledby="saved-title">
       <div className="section-head">
@@ -101,6 +129,51 @@ export function SavedMemories({ version }: { version: number }) {
               </li>
             ))}
           </ul>
+
+          {unknownPeople.length > 0 && (
+            <div className="who-is">
+              <p className="who-is-title">Who is this?</p>
+              {unknownPeople.map((person) => {
+                const saving = savingPerson === person.id;
+                const draft = whoDrafts[person.id] ?? "";
+                return (
+                  <form
+                    className="who-is-row"
+                    key={person.id}
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void saveWho(person);
+                    }}
+                  >
+                    <label htmlFor={`who-is-${person.id}`}>
+                      Who is <strong>{person.name}</strong>?
+                    </label>
+                    <div className="who-is-controls">
+                      <input
+                        id={`who-is-${person.id}`}
+                        value={draft}
+                        maxLength={LIMITS.relationship}
+                        placeholder="e.g. neighbour, Maa's doctor"
+                        disabled={saving}
+                        onChange={(event) => {
+                          const value = event.target.value;
+                          setWhoDrafts((current) => ({ ...current, [person.id]: value }));
+                        }}
+                      />
+                      <button type="submit" className="plain" disabled={saving || !draft.trim()}>
+                        {saving ? "Saving…" : "Save"}
+                      </button>
+                    </div>
+                    {whoError?.id === person.id && (
+                      <p className="who-is-error" role="alert">
+                        {whoError.message}
+                      </p>
+                    )}
+                  </form>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 

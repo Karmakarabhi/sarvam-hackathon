@@ -78,6 +78,33 @@ test("buildBriefingMessages changes the target language instructions", () => {
   assert.match(englishSystem.content, /simple Indian English/);
 });
 
+test("buildBriefingMessages carries earlier open questions without repeating current ones", () => {
+  const [system, user] = buildBriefingMessages({
+    memory,
+    briefingLanguage: "en-IN",
+    today: "2026-12-27",
+    earlierFollowUps: [
+      { question: "Did Maa take her sugar test?", person: "Maa" },
+      { question: "How did the blood test go?", person: "Maa" },
+    ],
+  });
+  assert.match(system.content, /carry at most one of them/);
+  assert.match(user.content, /Still open from earlier recaps/);
+  assert.match(user.content, /Did Maa take her sugar test\? \(about Maa\)/);
+  assert.equal((user.content.match(/How did the blood test go\?/g) ?? []).length, 1);
+});
+
+test("buildBriefingMessages leaves out the carry-over block when there is nothing earlier", () => {
+  const [system, user] = buildBriefingMessages({
+    memory,
+    briefingLanguage: "bn-IN",
+    today: "2026-12-27",
+    earlierFollowUps: [],
+  });
+  assert.doesNotMatch(system.content, /carry at most one/);
+  assert.doesNotMatch(user.content, /Still open from earlier recaps/);
+});
+
 test("validateBriefingText accepts each target language and mixed English names", () => {
   const bengali = "<happy>সুসংবাদ! ডাক্তার সেন বলেছেন রিপোর্ট ভালো। জিজ্ঞেস করুন, ওষুধটা শুরু করেছেন কি?";
   assert.equal(validateBriefingText(bengali, "bn-IN"), bengali);
