@@ -1,10 +1,12 @@
+import fs from "node:fs";
 import { SarvamAIClient } from "sarvamai";
 
-process.loadEnvFile(".env");
+if (fs.existsSync(".env")) process.loadEnvFile(".env");
+else if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
 
 const apiKey = process.env.SARVAM_API_KEY;
 if (!apiKey) {
-  console.error("SARVAM_API_KEY is missing. Paste your key into .env and run again.");
+  console.error("SARVAM_API_KEY is missing. Paste your key into .env (or .env.local) and run again.");
   process.exit(1);
 }
 

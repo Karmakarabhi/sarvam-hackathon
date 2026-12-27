@@ -1,35 +1,92 @@
 # Call Maa
 
-Remember what your family told you, so the next call starts in the right place.
+**Remember what your family told you, so the next call starts in the right place.**
 
-Call Maa is being built for the Sarvam Year-End Hackathon, in the Call Family More track.
+Call Maa is a voice-first family memory. After a phone call, say what Maa told you in 20 seconds. Call Maa writes it down, pulls out the people, dated events and follow-up questions — each tied to the words it came from — and prepares a short spoken briefing for your next call, with one tap to call her.
 
-[Watch the 18-second demo](https://files.catbox.moe/d1zw8y.mp4)
+Built for the **Sarvam Year-End Hackathon 2026 · Call Family More track**.
+
+[**Live app**](https://callmaa.karmakarabhi.in) · [**18-second demo**](https://files.catbox.moe/d1zw8y.mp4)
+
+![Call Maa's voice briefing with Remind me now, Call Maa, and the Who is this? people map](docs/screenshots/briefing.png)
+
+## Why Call Maa
+
+When an elderly parent falls ill and their child lives far away, the parent often sees the doctor alone. The child hears what happened on a phone call — and forgets the date, the new medicine or what to ask next. Patients immediately forget 40–80% of medical information they are given ([Kessels, 2003](https://pmc.ncbi.nlm.nih.gov/articles/PMC539473)), and in a 2025 Koch Bihar survey 52% of parents with migrant sons had nobody with them during acute illness ([IIPS, 2025](https://www.iipsindia.org/sites/default/files/DakuaLhungdim_SonmigrationWellbeingOlderparents_BMC-Geriatrics25-690_Sept2025.pdf)).
+
+Call Maa sits between one call and the next:
+
+- **The parent installs nothing.** The child speaks in their own words, or uploads the voice note Maa sent.
+- **Every remembered fact has a receipt.** Each extracted person, event and question is checked against a verbatim quote from the transcript; anything not grounded there is dropped.
+- **You hear it, not just read it.** A ~20-second briefing is written and spoken ahead of time — with the same words on screen — so before the next call you can just tap **Remind me now** and listen.
+- **Nothing worth asking is forgotten.** Open questions from earlier recaps are carried into the next briefing.
+- **One tap to call.** Save Maa's number once in your browser and tap **Call Maa**.
 
 ## What works today
 
-- Record a recap, or choose a voice note of up to 3 minutes.
-- Read it back in Bengali, Hindi or English, including mixed speech such as Bengali with English words.
-- Fix anything misheard, then tap **Remember this** to pull out people, events with dates, and questions for the next call. Each point shows the words it came from.
-- Check, edit or remove any point before saving. Saved memories and the people you have mentioned appear below, and you can delete a memory at any time.
-- A simple **People** map lists everyone mentioned. For a new name it asks **"Who is this?"** once; the relationship is remembered for later recaps.
-- Each saved recap gets a **Before you call** voice briefing of about 20 seconds with the same words on screen. Tap **Remind me now** to play it, or **Call Maa** to open your phone dialler with the number you saved on this device. The voice is marked as AI-generated.
-- Open questions from earlier recaps are carried into the next voice briefing, so nothing worth asking is forgotten.
-- Pick the briefing language: Bengali (default), Hindi or English. Each language is prepared once and kept with its memory; deleting a memory deletes its briefings too.
+1. **Capture** — record a recap for up to 3 minutes or upload an audio file. Choose Bengali, Hindi or English; mixed speech such as Bengali with English words is supported.
+2. **Read it back** — Saaras v4 transcribes the audio. Fix any misheard words in the transcript.
+3. **Extract** — Tap **Remember this**. Sarvam 105B returns people, events with dates and questions for the next call. Every point shows the exact transcript words behind it; edit or remove any point before saving.
+4. **Who is this?** — After saving, the **People** map lists everyone mentioned. For a new name it asks **"Who is Mita?"** once and remembers the relationship (`neighbour`, `Maa's doctor`, …).
+5. **Before you call** — Saving a memory automatically prepares a voice briefing of about 20 seconds:
+   - Pick **বাংলা** (default), **हिन्दी** or **English**; each language is prepared once and kept with its memory.
+   - **Remind me now** plays the stored clip instantly, with the same words shown on screen and an **AI-generated voice** label.
+   - **Call Maa** opens the phone dialler with the number saved on this device.
+   - Open questions from earlier recaps are carried into the latest briefing.
+6. **People and memories** — every saved memory stays below, with its transcript, events, follow-up questions and source quotes. Deleting a memory removes its transcript, events, follow-ups and briefings together.
 
-Next: asking who a new name is, and carrying unanswered questions into the next briefing.
+![Checking extracted people and events against the transcript before saving](docs/screenshots/review.png)
 
 ## How it uses Sarvam
 
-**Saaras v4** (speech to text) writes down the audio. The instant API accepts up to 30 seconds per request, so the browser splits longer audio at quiet moments and joins the results.
+| Sarvam product | What it does in Call Maa |
+|---|---|
+| **Saaras v4** (speech-to-text) | Turns a recording or uploaded audio file into a transcript in Bengali, Hindi or English, including code-mixed speech. The browser splits long clips at quiet pauses to fit the 30-second instant API limit, then joins the results. |
+| **Sarvam 105B** (chat completions) | Reads the transcript and extracts people (name, relationship), events (type, date, person) and follow-ups (question) through a strict JSON schema. It also writes the short spoken briefing from the saved memory, plus any questions still open from earlier recaps. |
+| **Sarvam's latest TTS model** (early access) | Speaks each briefing in the chosen language. Briefings are generated ahead of time when a memory is saved and stored as text and MP3 with that memory. The model and voice IDs are configured only through private environment variables, never committed or shown in the app. |
+| **Bulbul** (public fallback) | If the early-access TTS model is not configured or fails for any reason, Bulbul speaks the same script with performance tags removed, so a memory still gets a voice briefing. |
 
-**Sarvam 105B** (chat) reads the transcript and returns people (name, relationship), events (type, date, person) and follow-ups (question), each tied to the exact words it came from. The server checks every quote and person name against the transcript and drops anything that isn't there. If the reply comes back unusable, the app asks again. It also writes the short spoken briefing from the saved memory (and carries over still-open questions from earlier recaps), using only what the family said.
+**Safeguards in the briefing pipeline**
 
-**Sarvam's latest TTS model** (early access, configured through private environment variables) speaks the briefing; if it is not configured or fails, the app falls back to public **Bulbul** with performance tags removed. Briefings are generated ahead of time when a memory is saved, stored as text and MP3 with that memory, and played from the saved copy, so playback never waits on text-to-speech.
+- Answers are limited to 500 characters (including any tone tag) and the early-access TTS request has a 90-second timeout.
+- Health updates stay calm and neutral; the app adds a single optional `<happy>` tag only when the model marks the news as clearly good.
+- Briefings are played from the stored clip, so playback never waits on text-to-speech and still works after early access ends.
+- Every extracted item needs a verbatim source quote; quotes and person names are checked server-side against the transcript.
+- API keys, model IDs and voice IDs live only in environment variables. Logs carry request IDs and status codes, never transcripts, scripts, keys or voice IDs.
 
-## Run it
+## Languages
 
-You need Node.js 22.18 or newer and a [Sarvam API key](https://indus.sarvam.ai/key-management).
+- **Recaps and transcripts:** Bengali, Hindi and English (code-mixed speech supported).
+- **Voice briefings:** Bengali (default), Hindi and English, selectable per memory.
+
+## How it is built
+
+```text
+Browser (Next.js App Router + React)
+  │
+  ├─ POST /api/transcribe ───────────► Saaras v4 speech-to-text
+  ├─ POST /api/extract ──────────────► Sarvam 105B – structured extraction
+  ├─ POST /api/memories ─────────────► SQLite: memory, people, events, follow-ups
+  ├─ PATCH /api/people/[id] ─────────► "Who is this?" relationship
+  ├─ POST /api/memories/[id]/briefing ► 105B script → early-access TTS (or Bulbul)
+  │                                     → SQLite: briefing text + MP3
+  └─ GET  /api/memories/[id]/briefing ► stored MP3
+```
+
+- **Stack:** Next.js 16.5 (App Router), React 19, TypeScript strict, plain CSS, Node's built-in `node:sqlite`.
+- **Storage:** local SQLite at `data/call-maa.db`. On Vercel each request loads a private Vercel Blob database snapshot and writes changes back, so saved memories survive serverless requests. Deleting a memory cascades to its events, follow-ups and briefings.
+- **Design:** Bengali/Devanagari typography (Anek Bangla, Anek Devanagari), a lal-paar sari red border and a teep-inspired record button.
+- **Repository layout:**
+  - `app/` — page and API route handlers
+  - `components/` — recorder, extraction review, saved memories and the **Before you call** panel
+  - `lib/` — extraction validation, briefing prompt/validation, TTS with fallback, SQLite store, Vercel Blob snapshot
+  - `test/` — 45 unit tests for validation, quote matching, audio splitting, store/briefings and TTS fallback
+  - `docs/superpowers/specs/` — design notes
+  - `sarvam-check.mjs` — minimal Sarvam SDK smoke check
+
+## Run locally
+
+**Requirements:** Node.js 22.18 or newer and a [Sarvam API key](https://indus.sarvam.ai/key-management).
 
 ```bash
 git clone https://github.com/Karmakarabhi/sarvam-hackathon.git
@@ -38,24 +95,65 @@ npm install
 cp .env.example .env.local
 ```
 
-Add your key to `.env.local`. Spoken briefings work with just that key using public Bulbul; to use the early-access TTS model, set the optional `SARVAM_TTS_*` variables listed in `.env.example` privately in `.env.local` (never commit their values). Then start the app:
+Open `.env.local` and add your key:
+
+```dotenv
+SARVAM_API_KEY=your_key_here
+```
+
+Then start the app:
 
 ```bash
 npm run dev
 ```
 
-Open http://localhost:3000 and allow the microphone.
+Open [http://localhost:3000](http://localhost:3000), allow the microphone, or choose an audio file.
 
-Saved memories live in a local SQLite database at `data/call-maa.db`. Set `CALL_MAA_DB_PATH` to keep it somewhere else. On Vercel, where the filesystem is temporary, each request loads the database from a private Vercel Blob snapshot (`BLOB_READ_WRITE_TOKEN` or `BLOB_STORE_ID`) and writes changes back to it.
+### Environment variables
 
-## Check it
+| Variable | Required | Purpose |
+|---|---|---|
+| `SARVAM_API_KEY` | Yes | Authenticates Saaras, Sarvam 105B and TTS calls. |
+| `CALL_MAA_DB_PATH` | No | Where the SQLite database is kept (defaults to `data/call-maa.db`). |
+| `SARVAM_TTS_MODEL` | No | Private early-access TTS model ID. Without it, briefings use public Bulbul. |
+| `SARVAM_TTS_VOICE_BN` / `SARVAM_TTS_VOICE_HI` / `SARVAM_TTS_VOICE_EN` | No | Private early-access voice IDs for Bengali, Hindi and English briefings. |
+| `BLOB_READ_WRITE_TOKEN` or `BLOB_STORE_ID` | On Vercel only | Private Vercel Blob store used to persist the database snapshot. |
+
+Never commit `.env.local` or real values for the optional TTS variables; `.env*` is gitignored.
+
+### Deploying
+
+The app is deployed on Vercel at [callmaa.karmakarabhi.in](https://callmaa.karmakarabhi.in). To run your own deployment:
+
+1. Import the repository into Vercel and connect a **private Vercel Blob** store to the project (this provides `BLOB_READ_WRITE_TOKEN` or `BLOB_STORE_ID`).
+2. Add `SARVAM_API_KEY`, and optionally the `SARVAM_TTS_*` variables, under Project Settings → Environment Variables.
+3. Deploy, then add your custom domain if you have one.
+
+## Verify it
 
 ```bash
-npm test
+npm test          # 45 tests: extraction grounding, briefing validation, audio splitting/WAV, store, TTS fallback
 npm run typecheck
 npm run build
 ```
 
+Covered behaviours include:
+
+- Quotes are matched against the transcript with case, spacing, Indic vowel signs and zero-width joiners handled correctly.
+- Unsupported items and model-guessed relationships are dropped; valid people are reused rather than duplicated.
+- Briefing scripts are checked for target script, length and safe tags; allowed tags are stripped for the Bulbul fallback.
+- Early-access TTS failure automatically falls back to public Bulbul; a friendly error appears only if both fail.
+- Deleting a memory cascades to its briefings and keeps the people directory.
+
 ## Privacy
 
-Audio goes to Sarvam AI to be written down, and the saved text is sent to Sarvam AI to write and speak the briefing; raw recordings are not saved on the server. Transcripts, memories and briefings (text and audio) stay in the local database until you delete them; deleting a memory removes its transcript, events, follow-ups and briefings together. The people directory keeps only names and relationships so the same person isn't asked about twice. Maa's phone number is kept only in your browser, not on the server. Get your family's permission before using their voice, and never commit real recordings, the `data/` folder or private model/voice values.
+Raw recordings are not saved on the server. Audio is sent to Sarvam AI to be transcribed, and saved text is sent to Sarvam AI to write and speak the briefing. Transcripts, memories and briefings (text and MP3) stay in the database until you delete them; deleting a memory removes its transcript, events, follow-ups and briefings together. The people directory keeps only names and relationships so the same person is not asked about twice. Maa's phone number is stored only in your browser's local storage, never on the server.
+
+Get your family's permission before adding their voice. Never commit real recordings or the `data/` folder. The demo video uses synthetic audio.
+
+## Roadmap
+
+- A briefing-first home screen with a voice-assistant loop ("How did the call with Maa go?"), plus **Ask Call Maa** voice questions over saved memories.
+- Installable PWA with call-time reminders/notifications.
+- In-place editing of saved events and questions after saving.
+- Optional inputs: prescription photos via Document AI, WhatsApp voice notes, and shared family groups.
