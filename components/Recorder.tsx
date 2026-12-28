@@ -309,7 +309,8 @@ export function Recorder() {
 
       <p className="privacy">
         Audio goes to Sarvam AI to be written down and isn&rsquo;t saved on the server. Your transcript and the
-        memories you save stay here until you delete them. Ask your family before adding their voice.
+        memories you save open only in this browser and stay until you delete them. Clearing cookies loses them. Ask your
+        family before adding their voice.
       </p>
     </>
   );

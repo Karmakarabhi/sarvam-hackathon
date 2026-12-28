@@ -12,7 +12,7 @@ Built for the **Sarvam Year-End Hackathon 2026 · Call Family More track**.
 
 ## Why Call Maa
 
-When an elderly parent falls ill and their child lives far away, the parent often sees the doctor alone. The child hears what happened on a phone call — and forgets the date, the new medicine or what to ask next. Patients immediately forget 40–80% of medical information they are given ([Kessels, 2003](https://pmc.ncbi.nlm.nih.gov/articles/PMC539473)), and in a 2025 Koch Bihar survey 52% of parents with migrant sons had nobody with them during acute illness ([IIPS, 2025](https://www.iipsindia.org/sites/default/files/DakuaLhungdim_SonmigrationWellbeingOlderparents_BMC-Geriatrics25-690_Sept2025.pdf)).
+When an elderly parent falls ill and their child lives far away, the parent often sees the doctor alone. The child hears what happened on a phone call — and forgets the date, the new medicine or what to ask next. Patients immediately forget 40–80% of medical information they are given ([Kessels, 2003](https://pmc.ncbi.nlm.nih.gov/articles/PMC539473)), and in a 2025 Koch Bihar survey 52% of parents with migrant sons had nobody with them during acute illness ([IIPS, 2025](https://www.iipsindia.ac.in/sites/default/files/DakuaLhungdim_SonmigrationWellbeingOlderparents_BMC-Geriatrics25-690_Sept2025.pdf)).
 
 Call Maa sits between one call and the next:
 
@@ -78,13 +78,13 @@ Browser (Next.js App Router + React)
 ```
 
 - **Stack:** Next.js 16.5 (App Router), React 19, TypeScript strict, plain CSS, Node's built-in `node:sqlite`.
-- **Storage:** local SQLite at `data/call-maa.db`. On Vercel each request loads a private Vercel Blob database snapshot and writes changes back, so saved memories survive serverless requests. Deleting a memory cascades to its events, follow-ups and briefings.
+- **Storage:** local SQLite at `data/call-maa.db`. On Vercel each browser gets its own private database snapshot in Vercel Blob, so visitors never see each other's memories. A random secret in a secure, HTTP-only cookie decides which snapshot a request can open. Deleting a memory cascades to its events, follow-ups and briefings.
 - **Design:** Bengali/Devanagari typography (Anek Bangla, Anek Devanagari), a lal-paar sari red border and a teep-inspired record button.
 - **Repository layout:**
   - `app/` — page and API route handlers
   - `components/` — recorder, extraction review, saved memories and the **Before you call** panel
   - `lib/` — extraction validation, briefing prompt/validation, TTS with fallback, SQLite store, Vercel Blob snapshot
-  - `test/` — 46 unit tests for validation, quote matching, audio splitting, store/briefings and TTS fallback
+  - `test/` — 50 unit tests for validation, quote matching, audio splitting, store/briefings, visitor privacy and TTS fallback
   - `docs/superpowers/specs/` — design notes
   - `sarvam-check.mjs` — minimal Sarvam SDK smoke check
 
@@ -121,7 +121,7 @@ Open [http://localhost:3000](http://localhost:3000), allow the microphone, or ch
 | `CALL_MAA_DB_PATH` | No | Where the SQLite database is kept (defaults to `data/call-maa.db`). |
 | `SARVAM_TTS_MODEL` | No | Private early-access TTS model ID. Without it, briefings use public Bulbul. |
 | `SARVAM_TTS_VOICE_BN` / `SARVAM_TTS_VOICE_HI` / `SARVAM_TTS_VOICE_EN` | No | Private early-access voice IDs for Bengali, Hindi and English briefings. |
-| `BLOB_READ_WRITE_TOKEN` or `BLOB_STORE_ID` | On Vercel only | Private Vercel Blob store used to persist the database snapshot. |
+| `BLOB_READ_WRITE_TOKEN` or `BLOB_STORE_ID` | On Vercel only | Private Vercel Blob store used to persist each visitor's database snapshot. |
 
 Never commit `.env.local` or real values for the optional TTS variables; `.env*` is gitignored.
 
@@ -136,7 +136,7 @@ The app is deployed on Vercel at [callmaa.karmakarabhi.in](https://callmaa.karma
 ## Verify it
 
 ```bash
-npm test          # 46 tests: extraction grounding, briefing validation, audio splitting/WAV, store, TTS fallback
+npm test          # 50 tests: extraction grounding, briefing validation, audio splitting/WAV, store, visitor privacy, TTS fallback
 npm run typecheck
 npm run build
 ```
@@ -151,7 +151,7 @@ Covered behaviours include:
 
 ## Privacy
 
-Raw recordings are not saved on the server. Audio is sent to Sarvam AI to be transcribed, and saved text is sent to Sarvam AI to write and speak the briefing. Transcripts, memories and briefings (text and MP3) stay in the database until you delete them; deleting a memory removes its transcript, events, follow-ups and briefings together. The people directory keeps only names and relationships so the same person is not asked about twice. Maa's phone number is stored only in your browser's local storage, never on the server.
+Raw recordings are not saved on the server. Audio is sent to Sarvam AI to be transcribed, and saved text is sent to Sarvam AI to write and speak the briefing. Transcripts, memories and briefings (text and MP3) stay in the database until you delete them; deleting a memory removes its transcript, events, follow-ups and briefings together. The people directory keeps only names and relationships so the same person is not asked about twice. On the live app there is no login: memories can be opened only from the browser that saved them, and clearing its cookies means losing access to them. Maa's phone number is stored only in your browser's local storage, never on the server.
 
 Get your family's permission before adding their voice. Never commit real recordings or the `data/` folder. The demo video uses synthetic audio.
 
