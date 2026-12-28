@@ -25,6 +25,8 @@ export type SpeechOptions = {
   env?: Record<string, string | undefined>;
   fetchImpl?: typeof fetch;
   log?: (message: string) => void;
+  /** How long to wait for the main voice before using the fallback. */
+  primaryTimeoutMs?: number;
 };
 
 /** The voice could not be prepared at all (primary and public fallback failed). */
@@ -118,7 +120,7 @@ export async function synthesizeBriefing(options: SpeechOptions): Promise<Speech
         language: options.language,
         model: primaryModel,
         speaker: primaryVoice,
-        timeoutMs: PRIMARY_TIMEOUT_MS,
+        timeoutMs: options.primaryTimeoutMs ?? PRIMARY_TIMEOUT_MS,
         fetchImpl,
         log,
       });

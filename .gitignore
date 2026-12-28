@@ -16,3 +16,7 @@ next-env.d.ts
 
 # Local memories database (real family details)
 /data/
+
+# Private plans and research: on this computer only
+/private/
+/call-maa-prd.md

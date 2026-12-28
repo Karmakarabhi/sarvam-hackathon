@@ -24,7 +24,11 @@ export function isVisitorId(value: unknown): value is string {
 }
 
 /** Uses a hash, so the names of stored files never reveal a visitor's secret. */
-export function snapshotPath(visitorId: string): string {
+export function visitorKey(visitorId: string): string {
   if (!isVisitorId(visitorId)) throw new Error("Invalid visitor id.");
-  return `call-maa/visitors/${createHash("sha256").update(visitorId).digest("hex")}.db`;
+  return createHash("sha256").update(visitorId).digest("hex");
+}
+
+export function snapshotPath(visitorId: string): string {
+  return `call-maa/visitors/${visitorKey(visitorId)}.db`;
 }

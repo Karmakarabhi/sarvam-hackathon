@@ -1,11 +1,14 @@
+import type { SavedMemory } from "../lib/memory.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   MAX_BRIEFING_CHARS,
   buildBriefingMessages,
+  isBriefingStale,
   parseBriefing,
   stripBriefingTags,
   validateBriefingText,
+  tooEarlyToAsk,
 } from "../lib/briefing.ts";
 
 const memory = {
@@ -60,7 +63,7 @@ test("buildBriefingMessages includes the saved memory, target language and promp
   assert.match(user.content, /Today in India: 2026-12-27/);
   assert.match(user.content, /Briefing language: Bengali/);
   assert.match(user.content, /Maa's blood test was this morning/);
-  assert.match(user.content, /blood test \| when: this morning \| date: 2026-12-26 \| person: Maa/);
+  assert.match(user.content, /blood test \| when: this morning \| date: 2026-12-26 \(Saturday, 26 December 2026\) \| status: already happened[^|]* \| person: Maa/);
   assert.match(user.content, /How did the blood test go\?/);
   assert.match(user.content, /Write the briefing in Bengali/);
 });
@@ -113,7 +116,7 @@ test("validateBriefingText accepts each target language and mixed English names"
     "<happy>সুসংবাদ! রিপোর্ট ভালো।",
   );
 
-  const hindi = "डॉक्टर सেন ने कहा रिपोर्ट कल आएगी। पूछिए, जाँच कैसी रही?";
+  const hindi = "डॉक्टर सेन ने कहा रिपोर्ट कल आएगी। पूछिए, जाँच कैसी रही?";
   assert.equal(validateBriefingText(hindi, "hi-IN"), hindi);
 
   const english = "Good news! Doctor Sen said the report is normal. Ask how the test went.";
@@ -173,4 +176,60 @@ test("parseBriefing reads fenced JSON and adds the happy tag only for clearly go
     () => parseBriefing('{"briefing": "Maa is fine.", "tone": "neutral"}', "bn-IN"),
     /not written in the chosen language/,
   );
+});
+
+test("isBriefingStale refreshes a briefing once its words are out of date", () => {
+  const createdAt = "2026-12-28T06:00:00.000Z";
+  const event = [{ date: "2026-12-29" }];
+  const plain = { text: "Her blood test is on Tuesday.", createdAt };
+  assert.equal(isBriefingStale({ text: "Her test is today.", createdAt }, [], "2026-12-28"), false);
+  assert.equal(isBriefingStale({ text: "Her test is today.", createdAt }, [], "2026-12-29"), true);
+  assert.equal(isBriefingStale(plain, event, "2026-12-29"), false);
+  assert.equal(isBriefingStale(plain, event, "2026-12-30"), true);
+  // Rewritten after the event, it stays fresh and is not made again every day.
+  assert.equal(isBriefingStale({ ...plain, createdAt: "2026-12-30T06:00:00.000Z" }, event, "2027-01-04"), false);
+  // "Tuesday" could be another Tuesday after most of a week.
+  assert.equal(isBriefingStale(plain, [], "2027-01-02"), false);
+  assert.equal(isBriefingStale(plain, [], "2027-01-03"), true);
+});
+
+test("buildBriefingMessages asks for real days instead of today or yesterday", () => {
+  const [system, user] = buildBriefingMessages({ memory, briefingLanguage: "en-IN", today: "2026-12-28" });
+  assert.match(system.content, /never use words such as today/);
+  assert.match(system.content, /on Monday, 28 December"/);
+  assert.match(user.content, /Saturday, 26 December 2026/);
+});
+
+test("buildBriefingMessages says when the recap was recorded", () => {
+  const [, user] = buildBriefingMessages({
+    memory: { ...memory, createdAt: "2026-12-26T10:00:00.000Z" },
+    briefingLanguage: "en-IN",
+    today: "2026-12-29",
+  });
+  assert.match(user.content, /Recap recorded on: Saturday, 26 December 2026/);
+});
+
+test("the prompt has no example names that could leak into a briefing", () => {
+  for (const briefingLanguage of ["bn-IN", "hi-IN", "en-IN"] as const) {
+    const [system] = buildBriefingMessages({
+      memory: { transcript: "Maa is well.", language: "en-IN", events: [], followUps: [] },
+      briefingLanguage,
+      today: "2026-12-28",
+    });
+    assert.doesNotMatch(system.content, /Sen\b|সেন|सेन/);
+  }
+});
+
+test("validateBriefingText rejects words from another Indian script", () => {
+  assert.throws(() => validateBriefingText("माँ doctor के पास গিয়েছিলেন।", "hi-IN"), /another script/);
+  assert.throws(() => validateBriefingText("মা डॉक्टर-এর কাছে গিয়েছিলেন।", "bn-IN"), /another script/);
+  assert.equal(validateBriefingText("মা doctor-এর কাছে গিয়েছিলেন।", "bn-IN"), "মা doctor-এর কাছে গিয়েছিলেন।");
+});
+
+test("a question about a coming event waits until its day", () => {
+  const event = { type: "blood test", date: "2026-12-30", quote: "blood test on Wednesday" } as SavedMemory["events"][number];
+  const about = (question: string) => ({ question, quote: "her knee is better, blood test on Wednesday" });
+  assert.equal(tooEarlyToAsk(about("How did the blood test go?"), [event], "2026-12-29"), true);
+  assert.equal(tooEarlyToAsk(about("How did the blood test go?"), [event], "2026-12-30"), false);
+  assert.equal(tooEarlyToAsk(about("How is her knee?"), [event], "2026-12-29"), false);
 });

@@ -30,6 +30,7 @@ export async function transcribe(
   audio: Blob,
   language: LanguageCode,
   onProgress: (done: number, total: number) => void,
+  purpose: "recap" | "question" = "recap",
 ): Promise<string> {
   const chunks = splitAtPauses(await toMonoSamples(audio), SAMPLE_RATE);
   const parts: string[] = [];
@@ -39,6 +40,7 @@ export async function transcribe(
     const form = new FormData();
     form.append("file", encodeWav(chunk, SAMPLE_RATE), "audio.wav");
     form.append("language", language);
+    form.append("purpose", purpose);
 
     const response = await fetch("/api/transcribe", { method: "POST", body: form }).catch(() => {
       throw new Error("Couldn't reach the app. Check your internet connection and try again.");

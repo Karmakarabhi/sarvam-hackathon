@@ -1,5 +1,6 @@
 import { LIMITS, validateExtraction } from "@/lib/memory";
-import { readMemoryStore, updateMemoryStore } from "@/lib/server-store";
+import { cancelReminders } from "@/lib/push-store";
+import { currentVisitorKey, readMemoryStore, updateMemoryStore } from "@/lib/server-store";
 
 const fail = (error: string, status: number) => Response.json({ error }, { status });
 
@@ -108,8 +109,24 @@ export async function DELETE(_request: Request, context: { params: Promise<{ id:
   if (!id) return Response.json({ error: "No memory was named." }, { status: 400 });
 
   try {
-    const deleted = await updateMemoryStore((store) => store.deleteMemory(id), (result) => result);
+    let removed: { eventIds: string[]; nothingLeft: boolean } | null = null;
+    const deleted = await updateMemoryStore(
+      (store) => {
+        const events = store.listMemories().find((memory) => memory.id === id)?.events ?? [];
+        // Gone on a second try means the first one worked after all.
+        if (!store.deleteMemory(id)) return removed;
+        return (removed = { eventIds: events.map((event) => event.id), nothingLeft: store.listMemories().length === 0 });
+      },
+      (result) => result !== null,
+    );
     if (!deleted) return Response.json({ error: "That memory was already deleted." }, { status: 404 });
+    try {
+      const owner = await currentVisitorKey();
+      if (owner) await cancelReminders(owner, deleted.eventIds, deleted.nothingLeft);
+    } catch (error) {
+      // The memory is gone either way, and the app cancels again when it next syncs.
+      console.error("Could not cancel reminders", error instanceof Error ? error.message : "unknown");
+    }
     return Response.json({ ok: true });
   } catch (error) {
     console.error("Could not delete memory", error instanceof Error ? error.message : "unknown");

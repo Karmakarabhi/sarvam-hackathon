@@ -1,12 +1,17 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { soundsUrgent } from "@/lib/care";
 import { LANGUAGES, type LanguageCode } from "@/lib/languages";
 import type { ExtractionResult } from "@/lib/memory";
 import { extractMemories } from "@/lib/memory-client";
+import { SAMPLE_RECAPS } from "@/lib/samples";
+import type { Slip } from "@/lib/slip";
+import { readSlip } from "@/lib/slip-client";
 import { MAX_SECONDS, transcribe } from "@/lib/transcribe-client";
 import { ExtractionReview } from "./ExtractionReview";
 import { SavedMemories } from "./SavedMemories";
+import { UrgentHelp } from "./UrgentHelp";
 
 type Status = "idle" | "starting" | "recording" | "working" | "done";
 
@@ -28,7 +33,10 @@ export function Recorder() {
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
   const [review, setReview] = useState<Review | null>(null);
+  const [sample, setSample] = useState(false);
+  const [fromPhoto, setFromPhoto] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
+  const [answered, setAnswered] = useState<string[]>([]);
   const [savedVersion, setSavedVersion] = useState(0);
 
   const button = useRef<HTMLButtonElement>(null);
@@ -36,6 +44,7 @@ export function Recorder() {
   const stopMeter = useRef<() => void>(() => {});
   const mounted = useRef(true);
   const rememberRun = useRef(0);
+  const slip = useRef<Slip | null>(null);
 
   useEffect(() => {
     mounted.current = true;
@@ -120,14 +129,30 @@ export function Recorder() {
     setJustSaved(false);
   }
 
-  async function remember() {
-    const text = transcript.trim();
+  /** Shows the whole flow with a made-up recap, for anyone without a recording. */
+  function trySample() {
+    const text = SAMPLE_RECAPS[language];
+    setAudio(null);
+    setError("");
+    setCopied(false);
+    setSample(true);
+    setFromPhoto(false);
+    setResultLanguage(language);
+    setTranscript(text);
+    setStatus("done");
+    void remember(text, language);
+  }
+
+  async function remember(recap = transcript, spoken = resultLanguage) {
+    const text = recap.trim();
     if (!text) return;
     const token = ++rememberRun.current;
     setJustSaved(false);
+    // An unedited paper is already sorted into fields, so nothing is guessed again.
+    if (slip.current?.text === text) return setReview({ status: "ready", draft: slip.current.draft });
     setReview({ status: "loading" });
     try {
-      const draft = await extractMemories(text, resultLanguage);
+      const draft = await extractMemories(text, spoken);
       if (mounted.current && rememberRun.current === token) setReview({ status: "ready", draft });
     } catch (reason) {
       if (mounted.current && rememberRun.current === token) {
@@ -142,6 +167,8 @@ export function Recorder() {
   async function write(blob: Blob, reuse = false) {
     if (!reuse) setAudio({ blob, url: URL.createObjectURL(blob) });
     clearReview();
+    setSample(false);
+    setFromPhoto(false);
     setError("");
     setCopied(false);
     setTranscript("");
@@ -155,6 +182,31 @@ export function Recorder() {
       setTranscript(text);
       setStatus("done");
     } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Something went wrong. Try again.");
+      setStatus("idle");
+    }
+  }
+
+  /** A photo of an appointment slip or invitation becomes a recap to check. */
+  async function readPhoto(photo: File) {
+    clearReview();
+    setAudio(null);
+    setSample(false);
+    setFromPhoto(true);
+    setError("");
+    setCopied(false);
+    setTranscript("");
+    setStatus("working");
+    const chosen = language;
+    try {
+      const read = await readSlip(photo, chosen);
+      if (!mounted.current) return;
+      slip.current = read;
+      setResultLanguage(chosen);
+      setTranscript(read.text);
+      setStatus("done");
+    } catch (reason) {
+      if (!mounted.current) return;
       setError(reason instanceof Error ? reason.message : "Something went wrong. Try again.");
       setStatus("idle");
     }
@@ -176,13 +228,21 @@ export function Recorder() {
     : status === "starting"
       ? "Waiting for the microphone"
       : status === "working"
-        ? progress.total > 1
+        ? fromPhoto
+          ? "Reading the paper"
+          : progress.total > 1
           ? `Writing it down, part ${Math.min(progress.done + 1, progress.total)} of ${progress.total}`
           : "Writing it down"
         : "Up to 3 minutes";
 
   return (
-    <>
+    <SavedMemories version={savedVersion}>
+      <h1>What did Maa tell you?</h1>
+      <p className="intro">
+        Say it in your own words after a call, or add the voice note she sent. Before your next call, you&rsquo;ll hear a
+        short spoken reminder of what to ask her.
+      </p>
+
       <fieldset className="languages" disabled={recording || busy}>
         <legend>Spoken language</legend>
         {LANGUAGES.map(({ code, label, native }) => (
@@ -226,6 +286,25 @@ export function Recorder() {
             />
             Choose an audio file
           </label>
+          <label className="file" data-disabled={recording || busy}>
+            <input
+              type="file"
+              accept="image/*,application/pdf"
+              disabled={recording || busy}
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = "";
+                if (file) void readPhoto(file);
+              }}
+            />
+            Add a photo of a slip or invitation
+          </label>
+          {/* Hidden while your own recap is on screen, so a tap can't replace it. */}
+          {(status !== "done" || sample || justSaved) && (
+            <button type="button" className="plain" disabled={recording || busy} onClick={trySample}>
+              Try a sample
+            </button>
+          )}
         </div>
       </div>
 
@@ -244,9 +323,11 @@ export function Recorder() {
         </div>
       )}
 
+      {status === "done" && !justSaved && soundsUrgent(transcript) && <UrgentHelp language={resultLanguage} />}
+
       {status === "done" && (
         <section className="result" aria-labelledby="result-title">
-          <h2 id="result-title">What we heard</h2>
+          <h2 id="result-title">{sample ? "A sample recap" : fromPhoto ? "What the paper says" : "What we heard"}</h2>
           <textarea
             lang={resultLanguage}
             aria-label="Transcript"
@@ -258,7 +339,13 @@ export function Recorder() {
               if (review || justSaved) clearReview();
             }}
           />
-          <p className="hint">Fix anything we misheard, especially names, dates and medicines.</p>
+          <p className="hint">
+            {sample
+              ? "This recap is made up. Save it to hear the briefing, and delete it whenever you like."
+              : fromPhoto
+                ? "Check it against the paper, especially the date."
+                : "Fix anything we misheard, especially names, dates and medicines."}
+          </p>
           <div className="actions">
             {audio && <audio controls src={audio.url} aria-label="Your audio" />}
             <button type="button" className="plain" onClick={() => void copy()}>
@@ -290,9 +377,11 @@ export function Recorder() {
           transcript={transcript.trim()}
           language={resultLanguage}
           draft={review.draft}
+          sample={sample}
           onDiscard={clearReview}
-          onSaved={() => {
+          onSaved={({ answered }) => {
             clearReview();
+            setAnswered(answered.map((item) => item.question));
             setJustSaved(true);
             setSavedVersion((value) => value + 1);
           }}
@@ -301,17 +390,10 @@ export function Recorder() {
 
       {status === "done" && justSaved && !review && (
         <p className="saved-note" role="status">
-          Saved to memories. You&rsquo;ll find it below.
+          Saved. Your briefing is at the top of the page.
+          {answered.length > 0 && ` This answered: ${answered.join(" ")} If that\u2019s wrong, tap Ask again beside it below.`}
         </p>
       )}
-
-      <SavedMemories version={savedVersion} />
-
-      <p className="privacy">
-        Audio goes to Sarvam AI to be written down and isn&rsquo;t saved on the server. Your transcript and the
-        memories you save open only in this browser and stay until you delete them. Clearing cookies loses them. Ask your
-        family before adding their voice.
-      </p>
-    </>
+    </SavedMemories>
   );
 }

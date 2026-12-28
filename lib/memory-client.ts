@@ -4,11 +4,16 @@ import type {
   DraftPerson,
   ExtractionResult,
   LanguageCode,
+  SavedFollowUp,
   SavedMemory,
   SavedPerson,
 } from "./memory";
 
 export type SaveMemoryInput = {
+  /** The same id on every try, so a lost reply can't save the recap twice. */
+  id?: string;
+  /** The made-up sample, which must not answer real questions. */
+  sample?: boolean;
   transcript: string;
   language: LanguageCode;
   people: DraftPerson[];
@@ -20,6 +25,8 @@ export type SavedMemoryResult = {
   memory: SavedMemory;
   people: SavedPerson[];
   dropped: number;
+  /** Older questions that this recap answered. */
+  answered: SavedFollowUp[];
 };
 
 export type MemoryBook = {
@@ -32,6 +39,9 @@ async function readJson<T>(response: Response, fallback: string): Promise<T> {
   if (!response.ok || !body) throw new Error(body?.error ?? fallback);
   return body as T;
 }
+
+/** Missing on plain http, where a second try could then save twice. */
+export const newRecapId = (): string | undefined => globalThis.crypto?.randomUUID?.();
 
 function postJson(url: string, body: unknown): Promise<Response> {
   return fetch(url, {
@@ -59,6 +69,18 @@ export async function extractMemories(transcript: string, language: LanguageCode
 export async function saveMemory(input: SaveMemoryInput): Promise<SavedMemoryResult> {
   const response = await postJson("/api/memories", input);
   return readJson<SavedMemoryResult>(response, "This memory couldn't be saved. Try again.");
+}
+
+/** Marks a question as answered, or opens it again. */
+export async function setQuestionStatus(id: string, status: "open" | "done"): Promise<void> {
+  const response = await fetch(`/api/follow-ups/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ status }),
+  }).catch(() => {
+    throw new Error("Couldn't reach the app. Check your internet connection and try again.");
+  });
+  await readJson(response, "This question couldn't be updated. Try again.");
 }
 
 /** Loads saved memories and the people directory. */

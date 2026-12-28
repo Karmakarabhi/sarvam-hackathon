@@ -1,13 +1,26 @@
-import { isLanguageCode, type LanguageCode } from "@/lib/languages";
-import type { BriefingSummary } from "@/lib/memory";
+import { isLanguageCode } from "@/lib/languages";
+import { isBriefingStale, planIsGone, tooEarlyToAsk } from "@/lib/briefing";
+import { splitPlans } from "@/lib/care";
+import { todayInIndia, type BriefingSummary, type SavedMemory } from "@/lib/memory";
 import { writeBriefingScript } from "@/lib/briefing-server";
+import { audioResponse } from "@/lib/range";
 import { readMemoryStore, updateMemoryStore } from "@/lib/server-store";
+import type { MemoryStore } from "@/lib/store";
 import { BriefingVoiceError, synthesizeBriefing } from "@/lib/speech";
 
 export const maxDuration = 300;
 
 const fail = (error: string, status: number) => Response.json({ error }, { status });
+const CHANGED = "This memory was just changed. Try again for its new briefing.";
 const VOICE_ERROR = "The voice couldn't be prepared right now. Try again.";
+
+/** Everything a briefing is written from. */
+const contentOf = (memory: SavedMemory) =>
+  JSON.stringify([
+    memory.transcript,
+    memory.events.map(({ type, date, dateText, person, quote }) => [type, date, dateText, person, quote]),
+    memory.followUps.map(({ question, status, person }) => [question, status, person]),
+  ]);
 
 export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;
@@ -18,14 +31,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
   try {
     const clip = await readMemoryStore((store) => store.getBriefingAudio(id, language));
     if (!clip) return fail("No voice briefing has been prepared yet.", 404);
-    const bytes = new Uint8Array(clip.audio);
-    return new Response(bytes.buffer, {
-      headers: {
-        "Content-Type": clip.mimeType,
-        "Content-Length": String(bytes.byteLength),
-        "Cache-Control": "no-store",
-      },
-    });
+    return audioResponse(new Uint8Array(clip.audio), clip.mimeType, request.headers.get("range"));
   } catch (error) {
     console.error("Could not load briefing audio", error instanceof Error ? error.message : "unknown");
     return fail("This voice briefing couldn't be loaded. Try again.", 500);
@@ -43,11 +49,13 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     const state = await readMemoryStore((store) => {
       const memory = store.getMemory(id);
       if (!memory) return { found: false as const };
-      const earlierFollowUps = store
-        .listMemories()
+      const all = store.listMemories();
+      const plans = splitPlans(all);
+      const today = todayInIndia();
+      const earlierFollowUps = all
         .filter((item) => item.id !== id)
         .flatMap((item) => item.followUps)
-        .filter((followUp) => followUp.status === "open")
+        .filter((followUp) => followUp.status === "open" && !tooEarlyToAsk(followUp, plans.standing, today) && !planIsGone(followUp, plans.dropped))
         .map(({ question, person }) => ({ question, person }));
       return {
         found: true as const,
@@ -58,11 +66,48 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     });
     if (!state.found) return fail("That memory no longer exists.", 404);
 
-    if (state.existing?.hasAudio) {
+    // Writing and voicing take seconds. If the memory was edited meanwhile, the
+    // result is thrown away: it would speak of the old date.
+    const content = contentOf(state.memory);
+    const saveIfUnchanged = <T,>(save: (store: MemoryStore) => T | null) =>
+      updateMemoryStore(
+        (store) => {
+          const now = store.getMemory(id);
+          return now && contentOf(now) === content ? save(store) : null;
+        },
+        (result) => result !== null,
+      );
+
+    const stale =
+      state.existing !== null && isBriefingStale(state.existing, state.memory.events, todayInIndia());
+    if (state.existing?.hasAudio && !stale) {
       return Response.json({ briefing: state.existing });
     }
 
-    let briefing: BriefingSummary | null = state.existing;
+    if (state.existing?.hasAudio && stale) {
+      // Replace the old clip only once a complete new one is ready, so there is
+      // always something to play even if Sarvam can't be reached.
+      try {
+        const text = await writeBriefingScript({
+          memory: state.memory,
+          language,
+          apiKey: process.env.SARVAM_API_KEY ?? "",
+          earlierFollowUps: state.earlierFollowUps,
+        });
+        const audio = await synthesizeBriefing({ text, language });
+        const refreshed = await saveIfUnchanged((store) => {
+          store.saveBriefingScript(id, { language, text });
+          return store.saveBriefingAudio(id, language, audio);
+        });
+        if (!refreshed) return fail(CHANGED, 409);
+        return Response.json({ briefing: refreshed });
+      } catch (error) {
+        console.error("Could not refresh briefing", error instanceof Error ? error.message : "unknown");
+        return Response.json({ briefing: state.existing });
+      }
+    }
+
+    let briefing: BriefingSummary | null = stale ? null : state.existing;
     if (!briefing) {
       const apiKey = process.env.SARVAM_API_KEY;
       if (!apiKey) {
@@ -84,16 +129,18 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
         return fail("The briefing couldn't be written right now. Try again.", 502);
       }
       try {
-        briefing = await updateMemoryStore((store) => store.saveBriefingScript(id, { language, text }));
+        briefing = await saveIfUnchanged((store) => store.saveBriefingScript(id, { language, text }));
+        if (!briefing) return fail(CHANGED, 409);
       } catch (error) {
         console.error("Could not save briefing script", error instanceof Error ? error.message : "unknown");
         return fail("This briefing couldn't be saved. Try again.", 500);
       }
     }
 
+    const { text } = briefing;
     let audio: { audio: Uint8Array; mimeType: string };
     try {
-      audio = await synthesizeBriefing({ text: briefing.text, language });
+      audio = await synthesizeBriefing({ text, language });
     } catch (error) {
       console.error(
         "Could not prepare briefing voice",
@@ -103,9 +150,11 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     }
 
     try {
-      const saved = await updateMemoryStore((store) =>
-        store.saveBriefingAudio(id, language as LanguageCode, audio),
-      );
+      const saved = await saveIfUnchanged((store) => {
+        const current = store.getMemory(id)?.briefings.find((item) => item.language === language);
+        return current?.text === text ? store.saveBriefingAudio(id, language, audio) : null;
+      });
+      if (!saved) return fail(CHANGED, 409);
       return Response.json({ briefing: saved });
     } catch (error) {
       console.error("Could not save briefing voice", error instanceof Error ? error.message : "unknown");
