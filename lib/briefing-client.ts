@@ -9,8 +9,29 @@ export type BriefingResult = {
   voiceError?: string;
 };
 
-/** Asks the server to prepare (or reuse) the spoken briefing for a memory. */
-export async function prepareBriefing(memoryId: string, language: LanguageCode): Promise<BriefingResult> {
+const inProgress = new Map<string, Promise<BriefingResult>>();
+
+/**
+ * Asks the server to prepare (or reuse) the spoken briefing for a memory. The
+ * card and the voice screen may both ask at once, so they share one request.
+ */
+export function prepareBriefing(memoryId: string, language: LanguageCode): Promise<BriefingResult> {
+  const key = `${memoryId}:${language}`;
+  const running = inProgress.get(key);
+  if (running) return running;
+  const request = requestBriefing(memoryId, language).finally(() => {
+    if (inProgress.get(key) === request) inProgress.delete(key);
+  });
+  inProgress.set(key, request);
+  return request;
+}
+
+/** After a change, the next request must not get the briefing already being written. */
+export function forgetBriefing(memoryId: string): void {
+  for (const key of inProgress.keys()) if (key.startsWith(`${memoryId}:`)) inProgress.delete(key);
+}
+
+async function requestBriefing(memoryId: string, language: LanguageCode): Promise<BriefingResult> {
   const response = await fetch(`/api/memories/${encodeURIComponent(memoryId)}/briefing`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },

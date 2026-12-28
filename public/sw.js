@@ -10,9 +10,29 @@ self.addEventListener("activate", (event) => {
 // network normally; nothing is cached.
 self.addEventListener("fetch", () => {});
 
+// Arrives from the server, even when Call Maa is closed.
+self.addEventListener("push", (event) => {
+  let message = {};
+  try {
+    message = event.data?.json() ?? {};
+  } catch {
+    // Show the general reminder below.
+  }
+  event.waitUntil(
+    self.registration.showNotification(message.title || "Call Maa", {
+      body: message.body || "Tap to hear what to ask Maa.",
+      icon: "/icons/icon-192.png",
+      badge: "/icons/icon-192.png",
+      data: { url: message.url || "/?talk=latest" },
+    }),
+  );
+});
+
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const target = new URL("/?play=latest", self.location.origin).href;
+  // Only ever opens a page of this app.
+  const asked = new URL(event.notification.data?.url ?? "/?talk=latest", self.location.origin);
+  const target = asked.origin === self.location.origin ? asked.href : self.location.origin;
   event.waitUntil(
     (async () => {
       const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });

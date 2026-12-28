@@ -224,6 +224,18 @@ h1 {
   background: var(--blush);
 }
 
+.urgent {
+  margin-top: 2rem;
+  padding: 1.25rem;
+  background: var(--blush);
+  border-left: 6px solid var(--alta);
+  text-align: left;
+}
+
+.urgent p {
+  font-weight: 600;
+}
+
 .result {
   margin-top: 3rem;
 }
@@ -415,7 +427,7 @@ h1 {
 }
 
 .before-call {
-  margin-top: 1.25rem;
+  margin-top: 1.5rem;
   padding: 1.1rem 1.2rem;
   border: 1px solid var(--line);
   border-left: 5px solid var(--alta);
@@ -431,7 +443,12 @@ h1 {
   gap: 0.25rem 1rem;
 }
 
-.before-call h3 {
+#before-call-title {
+  scroll-margin-top: 2rem;
+  outline: none;
+}
+
+.before-call h2 {
   font-size: 1.25rem;
   line-height: 1.2;
 }
@@ -456,6 +473,23 @@ h1 {
   font-size: 1.3rem;
   line-height: 1.6;
   white-space: pre-wrap;
+}
+
+.briefing-placeholder {
+  min-height: 9rem;
+  color: var(--ink-soft);
+}
+
+.next-event {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 1.25rem;
+  margin-top: 1.1rem;
+}
+
+.ask-reminder .field-hint {
+  margin-top: 0.25rem;
 }
 
 .briefing-status {
@@ -509,6 +543,163 @@ h1 {
 
 .call-button:disabled {
   opacity: 1;
+}
+
+.maa-city {
+  margin-top: 1.25rem;
+  padding-top: 1.1rem;
+  border-top: 1px solid var(--line);
+}
+
+.maa-city-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 1.25rem;
+}
+
+.maa-city h3 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.maa-city-ask {
+  margin-top: 0.5rem;
+}
+
+.maa-city .field-hint {
+  margin-top: 0.5rem;
+}
+
+.maa-city .field-hint a {
+  color: inherit;
+}
+
+.city-choices {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.talk-invite {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.25rem;
+  margin-top: 1.1rem;
+}
+
+.talk-invite p {
+  flex: 1 1 14rem;
+  color: var(--ink-soft);
+  font-size: 0.95rem;
+}
+
+.notify {
+  margin-bottom: 1rem;
+}
+
+/* The voice screen leaves the sari border showing on the left. */
+.talk {
+  position: fixed;
+  inset: 0 0 0 var(--border);
+  width: auto;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 2rem 1.5rem calc(2rem + env(safe-area-inset-bottom));
+  border: 0;
+  background: var(--cotton);
+  color: var(--ink);
+  outline: none;
+  overflow-y: auto;
+}
+
+.talk[open] {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2rem;
+}
+
+.talk::backdrop {
+  background: transparent;
+}
+
+.talk-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  width: 100%;
+}
+
+.talk-middle {
+  display: grid;
+  justify-items: center;
+  gap: 1.75rem;
+  margin-top: 6dvh;
+  text-align: center;
+}
+
+.talk-middle .teep {
+  width: 13rem;
+  font-size: 1.75rem;
+}
+
+.talk-middle .teep[data-phase="listening"] {
+  background: var(--alta-deep);
+}
+
+.talk-middle .teep[data-phase="speaking"] {
+  animation: speaking 1.6s ease-in-out infinite;
+}
+
+@keyframes speaking {
+  50% {
+    box-shadow: 0 0 0 1.1rem var(--blush);
+  }
+}
+
+.talk-middle h2 {
+  max-width: 20rem;
+  font-size: 2.25rem;
+  font-stretch: 85%;
+  line-height: 1.05;
+  text-wrap: balance;
+}
+
+.after-saved {
+  width: 100%;
+  max-width: 34rem;
+  margin-top: 4dvh;
+}
+
+.after-saved .facts {
+  margin: 1.5rem 0;
+}
+
+.talk-problem {
+  color: var(--alta-deep);
+}
+
+.talk-words {
+  width: 100%;
+  max-width: 34rem;
+}
+
+.talk-asked {
+  color: var(--ink-soft);
+}
+
+.talk-answer {
+  margin-top: 0.5rem;
+  font-size: 1.25rem;
+}
+
+.talk .call-button {
+  margin-top: auto;
 }
 
 .reminder {

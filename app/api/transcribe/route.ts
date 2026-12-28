@@ -1,4 +1,6 @@
+import { dictate } from "@/lib/dictate";
 import { isLanguageCode } from "@/lib/languages";
+import { readMemoryStore } from "@/lib/server-store";
 
 export const maxDuration = 60;
 
@@ -21,6 +23,14 @@ export async function POST(request: Request) {
   if (file.size > MAX_BYTES) return fail("That piece of audio is too long to send at once.", 413);
   if (!isLanguageCode(language)) return fail("Choose Bengali, Hindi or English.", 400);
 
+  // Recaps are tidied by Dictate. Questions to the voice assistant are short and
+  // need the fastest answer, so they go straight to Saaras.
+  if (form?.get("purpose") === "recap") {
+    const names = await readMemoryStore((store) => store.listPeople().map((person) => person.name)).catch(() => []);
+    const text = await dictate({ apiKey, file, language, names });
+    if (text) return Response.json({ transcript: text });
+  }
+
   const body = new FormData();
   body.append("file", file, "audio.wav");
   body.append("model", "saaras:v4");
@@ -34,7 +44,7 @@ export async function POST(request: Request) {
       method: "POST",
       headers: { "api-subscription-key": apiKey },
       body,
-      signal: AbortSignal.timeout(45_000),
+      signal: AbortSignal.timeout(40_000),
     });
   } catch {
     return fail("Sarvam didn't answer in time. Try again.", 504);

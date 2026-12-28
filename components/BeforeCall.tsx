@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { stripBriefingTags } from "@/lib/briefing";
+import { isBriefingStale, stripBriefingTags } from "@/lib/briefing";
+import { readableDate } from "@/lib/dates";
 import {
   briefingAudioUrl,
   isValidPhone,
@@ -12,17 +13,20 @@ import {
   storePhone,
   telHref,
 } from "@/lib/briefing-client";
+import { noteCall } from "@/lib/after-call";
 import { LANGUAGES, type LanguageCode } from "@/lib/languages";
-import type { BriefingSummary, SavedMemory } from "@/lib/memory";
+import { todayInIndia, type BriefingSummary, type SavedMemory } from "@/lib/memory";
+import { AskReminder } from "./AskReminder";
+import { MaaCity } from "./MaaCity";
 import { Reminder } from "./Reminder";
+import { Talk } from "./Talk";
 
 type Phase = "resolving" | "preparing" | "ready" | "voice-error" | "error";
 
-const DEFAULT_LANGUAGE: LanguageCode = "bn-IN";
-
-export function BeforeCall({ memory }: { memory: SavedMemory }) {
+export function BeforeCall({ memories }: { memories: SavedMemory[] }) {
+  const memory = memories[0];
   const [mounted, setMounted] = useState(false);
-  const [language, setLanguage] = useState<LanguageCode>(DEFAULT_LANGUAGE);
+  const [language, setLanguage] = useState<LanguageCode>(memory.language);
   const [phone, setPhone] = useState("");
   const [phase, setPhase] = useState<Phase>("resolving");
   const [briefing, setBriefing] = useState<BriefingSummary | null>(null);
@@ -30,6 +34,7 @@ export function BeforeCall({ memory }: { memory: SavedMemory }) {
   const [playing, setPlaying] = useState(false);
   const [audioError, setAudioError] = useState("");
   const [audioAttempt, setAudioAttempt] = useState(0);
+  const [talk, setTalk] = useState<{ opening: "briefing" | "listen"; memoryId: string } | null>(null);
 
   const audioRef = useRef<HTMLAudioElement>(null);
   const runRef = useRef(0);
@@ -41,9 +46,15 @@ export function BeforeCall({ memory }: { memory: SavedMemory }) {
     if (storedLanguage) setLanguage(storedLanguage);
     setPhone(readPhone());
     const params = new URLSearchParams(window.location.search);
-    if (params.get("play") === "latest") {
-      autoPlayRef.current = true;
+    // Notifications open "?talk=<memory>"; older calendar entries use "?play=latest".
+    const talkAbout = params.get("talk");
+    if (talkAbout || params.get("play") === "latest") {
+      if (talkAbout) {
+        const found = memories.find((item) => item.id === talkAbout) ?? memory;
+        setTalk({ opening: "briefing", memoryId: found.id });
+      } else autoPlayRef.current = true;
       params.delete("play");
+      params.delete("talk");
       const query = params.toString();
       window.history.replaceState(
         null,
@@ -55,6 +66,8 @@ export function BeforeCall({ memory }: { memory: SavedMemory }) {
     return () => {
       runRef.current++;
     };
+    // Runs once: the parent mounts a new card when the latest memory changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const runPrepare = useCallback(async (memoryId: string, targetLanguage: LanguageCode, token: number) => {
@@ -92,8 +105,10 @@ export function BeforeCall({ memory }: { memory: SavedMemory }) {
     setAudioAttempt(0);
 
     const key = `${memory.id}:${language}`;
-    const cached =
-      preparedRef.current.get(key) ?? memory.briefings.find((item) => item.language === language) ?? null;
+    const saved = memory.briefings.find((item) => item.language === language);
+    // The server rewrites a briefing whose "today" or "coming up" is out of date.
+    const fresh = saved && !isBriefingStale(saved, memory.events, todayInIndia()) ? saved : null;
+    const cached = preparedRef.current.get(key) ?? fresh;
     if (cached) {
       preparedRef.current.set(key, cached);
       setBriefing(cached);
@@ -107,7 +122,7 @@ export function BeforeCall({ memory }: { memory: SavedMemory }) {
       return;
     }
     void runPrepare(memory.id, language, token);
-  }, [mounted, memory.id, language, memory.briefings, runPrepare]);
+  }, [mounted, memory.id, language, memory.briefings, memory.events, runPrepare]);
 
   function retryPrepare() {
     const token = ++runRef.current;
@@ -141,6 +156,10 @@ export function BeforeCall({ memory }: { memory: SavedMemory }) {
     setAudioAttempt((value) => value + 1);
   }
 
+  const today = todayInIndia();
+  const nextEvent = memory.events
+    .filter((event) => event.date !== null && event.date >= today)
+    .sort((a, b) => a.date!.localeCompare(b.date!))[0];
   const validPhone = isValidPhone(phone);
   const showText = briefing !== null && briefing.language === language;
   const ready = phase === "ready" && showText && briefing !== null && briefing.hasAudio;
@@ -159,7 +178,9 @@ export function BeforeCall({ memory }: { memory: SavedMemory }) {
   return (
     <section className="before-call" aria-labelledby="before-call-title">
       <div className="before-call-head">
-        <h3 id="before-call-title">Before you call</h3>
+        <h2 id="before-call-title" tabIndex={-1}>
+          Before you call
+        </h2>
         <p className="voice-caption">AI-generated voice</p>
       </div>
 
@@ -248,6 +269,31 @@ export function BeforeCall({ memory }: { memory: SavedMemory }) {
         </div>
       )}
 
+      <div className="talk-invite">
+        <button
+          type="button"
+          className="primary"
+          onClick={() => {
+            audioRef.current?.pause();
+            setTalk({ opening: "listen", memoryId: memory.id });
+          }}
+        >
+          Talk to Call Maa
+        </button>
+        <p>Ask out loud what happened, or what to talk about. It answers in voice.</p>
+      </div>
+
+      {nextEvent && (
+        <div className="next-event">
+          <p>
+            Coming up: <strong>{nextEvent.type}</strong>, {readableDate(nextEvent.date!)}
+          </p>
+          <AskReminder event={nextEvent} />
+        </div>
+      )}
+
+      <MaaCity />
+
       <div className="call-row">
         <div className="phone-block">
           <label className="field phone-field">
@@ -269,7 +315,7 @@ export function BeforeCall({ memory }: { memory: SavedMemory }) {
           </p>
         </div>
         {validPhone ? (
-          <a className="primary call-button" href={telHref(phone)}>
+          <a className="primary call-button" href={telHref(phone)} onClick={noteCall}>
             Call Maa
           </a>
         ) : (
@@ -279,7 +325,17 @@ export function BeforeCall({ memory }: { memory: SavedMemory }) {
         )}
       </div>
 
-      <Reminder memoryId={memory.id} language={language} />
+      <Reminder memories={memories} language={language} />
+
+      {talk && (
+        <Talk
+          memoryId={talk.memoryId}
+          opening={talk.opening}
+          language={language}
+          phone={phone}
+          onClose={() => setTalk(null)}
+        />
+      )}
     </section>
   );
 }

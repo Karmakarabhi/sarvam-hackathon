@@ -17,6 +17,8 @@ import type {
 } from "./memory";
 
 export type SaveMemoryInput = {
+  /** Chosen by the browser, so sending the same recap again can't save it twice. */
+  id?: string;
   transcript: string;
   language: LanguageCode;
   people: DraftPerson[];
@@ -44,6 +46,7 @@ export type MemoryStore = {
   deleteMemory(id: string): boolean;
   listPeople(): SavedPerson[];
   setPersonRelationship(personId: string, relationship: string | null): SavedPerson | null;
+  setFollowUpStatus(id: string, status: FollowUpStatus): boolean;
   saveBriefingScript(sessionId: string, input: { language: LanguageCode; text: string }): BriefingSummary;
   saveBriefingAudio(sessionId: string, language: LanguageCode, audio: BriefingAudio): BriefingSummary;
   getBriefingAudio(sessionId: string, language: LanguageCode): BriefingAudio | null;
@@ -244,6 +247,7 @@ export function openStore(file: string): MemoryStore {
   const personByKey = db.prepare("SELECT id, name, name_key, relationship, created_at FROM people WHERE name_key = ?");
   const personById = db.prepare("SELECT id, name, name_key, relationship, created_at FROM people WHERE id = ?");
   const setRelationship = db.prepare("UPDATE people SET relationship = ? WHERE id = ?");
+  const setStatus = db.prepare("UPDATE follow_ups SET status = ? WHERE id = ?");
   const insertSession = db.prepare("INSERT INTO sessions (id, transcript, language, created_at) VALUES (?, ?, ?, ?)");
   const insertPerson = db.prepare(
     "INSERT INTO people (id, name, name_key, relationship, created_at) VALUES (?, ?, ?, ?, ?)",
@@ -253,8 +257,9 @@ export function openStore(file: string): MemoryStore {
     "INSERT INTO events (id, session_id, type, date, date_text, person_id, person_name, quote, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
   );
   const insertFollowUp = db.prepare(
-    "INSERT INTO follow_ups (id, session_id, question, status, person_id, person_name, quote, created_at) VALUES (?, ?, ?, 'open', ?, ?, ?, ?)",
+    "INSERT INTO follow_ups (id, session_id, question, status, person_id, person_name, quote, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
   );
+  const followUpSession = db.prepare("SELECT session_id FROM follow_ups WHERE id = ?");
   const updateSession = db.prepare("UPDATE sessions SET transcript = ?, language = ? WHERE id = ?");
   const deleteEventsForSession = db.prepare("DELETE FROM events WHERE session_id = ?");
   const deleteFollowUpsForSession = db.prepare("DELETE FROM follow_ups WHERE session_id = ?");
@@ -279,7 +284,7 @@ export function openStore(file: string): MemoryStore {
   return {
     saveMemory(input) {
       const now = new Date().toISOString();
-      const sessionId = randomUUID();
+      const sessionId = input.id ?? randomUUID();
       const known = new Map<string, { id: string; name: string }>();
 
       const findPerson = (name: string) => {
@@ -334,6 +339,7 @@ export function openStore(file: string): MemoryStore {
             randomUUID(),
             sessionId,
             followUp.question,
+            "open",
             person?.id ?? null,
             person?.name ?? followUp.person ?? null,
             followUp.quote,
@@ -370,6 +376,20 @@ export function openStore(file: string): MemoryStore {
 
       db.exec("BEGIN IMMEDIATE");
       try {
+        const before = (followUpsForSession.all(id) as unknown as FollowUpRow[]).map(toFollowUp);
+        // An edited question is still the same one, so it stays answered. Exact
+        // matches go first, because several questions can share their words.
+        const same = new Map<DraftFollowUp, SavedFollowUp>();
+        for (const exact of [true, false]) {
+          for (const followUp of input.followUps) {
+            if (same.has(followUp)) continue;
+            const index = before.findIndex(
+              (old) => old.quote === followUp.quote && (!exact || old.question === followUp.question),
+            );
+            if (index >= 0) same.set(followUp, before.splice(index, 1)[0]);
+          }
+        }
+
         updateSession.run(input.transcript, input.language, id);
         deleteEventsForSession.run(id);
         deleteFollowUpsForSession.run(id);
@@ -394,9 +414,10 @@ export function openStore(file: string): MemoryStore {
         for (const followUp of input.followUps) {
           const person = followUp.person ? findPerson(followUp.person) : null;
           insertFollowUp.run(
-            randomUUID(),
+            same.get(followUp)?.id ?? randomUUID(),
             id,
             followUp.question,
+            same.get(followUp)?.status ?? "open",
             person?.id ?? null,
             person?.name ?? followUp.person ?? null,
             followUp.quote,
@@ -483,6 +504,14 @@ export function openStore(file: string): MemoryStore {
 
     listPeople() {
       return (allPeople.all() as unknown as PersonRow[]).map(toPerson);
+    },
+
+    setFollowUpStatus(id, status) {
+      if (Number(setStatus.run(status, id).changes) === 0) return false;
+      // Its briefing may still suggest asking this, so it is written again.
+      const row = followUpSession.get(id) as unknown as { session_id: string } | undefined;
+      if (row) deleteBriefingsForSession.run(row.session_id);
+      return true;
     },
 
     setPersonRelationship(personId, relationship) {

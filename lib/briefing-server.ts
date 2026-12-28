@@ -5,6 +5,7 @@ import {
   type EarlierFollowUp,
 } from "./briefing.ts";
 import type { LanguageCode } from "./languages";
+import { saysRelativeDay } from "./dates.ts";
 import { todayInIndia, type SavedMemory } from "./memory.ts";
 
 const SARVAM_CHAT_URL = "https://api.sarvam.ai/v2/chat/completions";
@@ -51,6 +52,10 @@ export async function writeBriefingScript(input: {
     },
   });
 
+  // Kept in case every attempt says "today" or "yesterday"; such a briefing is
+  // still right on the day it is written, and is refreshed after that.
+  let usable: string | null = null;
+
   for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
     let response: Response;
     try {
@@ -89,7 +94,10 @@ export async function writeBriefingScript(input: {
     const content = choice?.message?.content;
     if (typeof content === "string" && content.trim()) {
       try {
-        return parseBriefing(content, input.language);
+        const text = parseBriefing(content, input.language);
+        if (!saysRelativeDay(text)) return text;
+        usable ??= text;
+        console.error("Sarvam briefing script used a relative day", attempt);
       } catch (error) {
         console.error(
           "Sarvam briefing script unusable",
@@ -103,5 +111,6 @@ export async function writeBriefingScript(input: {
     }
   }
 
+  if (usable) return usable;
   throw new BriefingScriptError("The briefing couldn't be written right now. Try again.");
 }

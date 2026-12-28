@@ -46,7 +46,8 @@ export async function POST(request: Request) {
     return fail("Saved people couldn't be opened. Check the server storage and try again.", 500);
   }
 
-  const messages = buildExtractionMessages({ transcript, language, knownPeople: known, today: todayInIndia() });
+  const today = todayInIndia();
+  const messages = buildExtractionMessages({ transcript, language, knownPeople: known, today });
   const payload = JSON.stringify({
     model: MODEL,
     messages,
@@ -93,7 +94,7 @@ export async function POST(request: Request) {
     const content = choice?.message?.content;
     if (typeof content === "string" && content.trim()) {
       try {
-        return Response.json(parseExtraction(content, transcript, known));
+        return Response.json(parseExtraction(content, transcript, known, today));
       } catch (error) {
         console.error(
           "Sarvam memory extraction reply unusable",

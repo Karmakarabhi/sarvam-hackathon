@@ -324,3 +324,23 @@ test("validateExtraction removes invalid items and caps list sizes", () => {
   assert.equal(result.events.length, 20);
   assert.equal(result.dropped, 6);
 });
+
+test("parseExtraction corrects the model's dates from the spoken words", () => {
+  const recap = "The scan is on 5 January. She saw the doctor last Friday.";
+  const reply = JSON.stringify({
+    people: [],
+    events: [
+      { type: "scan", timing: "future", date: "2026-01-05", dateText: "5 January", person: null, quote: "The scan is on 5 January" },
+      { type: "doctor visit", timing: "past", date: "2026-12-21", dateText: "last Friday", person: null, quote: "She saw the doctor last Friday" },
+    ],
+    followUps: [],
+  });
+  const dates = parseExtraction(reply, recap, [], "2026-12-28").events.map((event) => event.date);
+  assert.deepEqual(dates, ["2027-01-05", "2026-12-25"]);
+});
+
+test("validateExtraction keeps a date the user corrected", () => {
+  const recap = "The scan is on 5 January.";
+  const edited = { events: [{ type: "scan", date: "2027-01-06", dateText: "5 January", person: null, quote: "The scan is on 5 January" }] };
+  assert.equal(validateExtraction(edited, recap).events[0].date, "2027-01-06");
+});

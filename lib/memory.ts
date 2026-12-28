@@ -1,3 +1,5 @@
+import { cancelledType, isCancelled } from "./care.ts";
+import { resolveEventDate, saysRelativeDay, weekdayName, type Timing } from "./dates.ts";
 import type { LanguageCode } from "./languages";
 
 export type { LanguageCode };
@@ -126,9 +128,10 @@ export const EXTRACTION_SCHEMA = {
       items: {
         type: "object",
         additionalProperties: false,
-        required: ["type", "date", "dateText", "person", "quote"],
+        required: ["type", "timing", "date", "dateText", "person", "quote"],
         properties: {
           type: { type: "string" },
+          timing: { type: "string", enum: ["past", "today", "future", "unclear"] },
           date: { type: ["string", "null"] },
           dateText: { type: ["string", "null"] },
           person: { type: ["string", "null"] },
@@ -228,6 +231,10 @@ export function findQuote(transcript: string, quote: string): string | null {
   return null;
 }
 
+function timingOf(value: unknown): Timing {
+  return value === "past" || value === "today" || value === "future" ? value : "unclear";
+}
+
 /** Accepts only a real calendar date written as YYYY-MM-DD. */
 export function isoDate(value: unknown): string | null {
   if (typeof value !== "string") return null;
@@ -302,8 +309,8 @@ export function buildExtractionMessages(input: {
     "- Every item needs a quote: a short, exact, word-for-word excerpt copied from the transcript in its original language and script. Never translate, shorten with ellipses across gaps, or paraphrase the quote.",
     "- Write relationship, type, dateText and question in simple English. Keep names exactly as said in the transcript, in their original script or spelling.",
     '- "people": only people with a name or nickname (for example "Mita di", "Dr. Sen"). Skip the user, "Maa" (or "মা", "माँ"), pronouns like "she" or "they", and unnamed roles, including role words in Indian languages like "ডাক্তার", "डॉक्टर", "doctor", "nurse", "didi" or "neighbour". Set relationship only when the transcript explicitly says it in words (for example "my neighbour", "Maa\'s doctor"); otherwise null. Never guess from an honorific like "di", "dada" or "kaka", from the name, or from what the person did. Going along to an appointment does not tell you the relationship: never write "companion", "attendant" or "associate"; leave relationship null unless the transcript states it. Do not list anyone already in Known people, unless the transcript explicitly says their relationship and Known people shows it is not known yet.',
-    '- "events": concrete things that happened or are planned: doctor visits, tests, results, new medicines, symptoms, family functions, travel, payments. type is a short label like "blood test", "doctor visit" or "new medicine". Resolve the day to date (YYYY-MM-DD): "today", "this morning", "this evening", "tonight" are Today; "yesterday" is the day before Today; "tomorrow" is the day after Today; a named day like "3 November" or "next Monday" gets the year that fits the sentence. Only leave date null when the day is genuinely unclear (like "soon" or "next week" with no day). dateText is a short phrase for when, as the transcript says it (like "this morning" or "3 November"); otherwise null. person is the person involved, using a known person\'s exact name or the name exactly as said in the transcript (for example "মা" in Bengali, "माँ" in Hindi, "Maa" in English). Never use a pronoun like "she" or "her" as person; use null instead.',
-    '- "followUps": short, gentle questions worth asking on the next call, each based on something the transcript leaves open: a test result awaited, a symptom, a medicine just started, a plan. Only add one when the transcript gives a reason to ask. person is who it is about, using the same naming rule as events, or null.',
+    '- "events": concrete things that happened or are planned: doctor visits, tests, results, new medicines, falls or accidents, family functions, travel, payments. A symptom, pain or mood is not an event: it belongs in followUps. Someone going along is part of that same visit or test, never an event of its own, and only call something a doctor visit when the transcript mentions a doctor or clinic. type is a short label like "blood test", "doctor visit" or "new medicine". timing says when it happens compared with Today: "past" if it already happened, "today" if it is still to come later today, "future" if it is planned for a later day, "unclear" if the words do not say; judge it from the tense (for example "was", "went" or "হয়েছে" is past; "is on", "will" or "আছে" with a coming day is future). Resolve the day to date (YYYY-MM-DD): "today", "this morning", "this evening", "tonight" are Today; "yesterday" is the day before Today; "tomorrow" is the day after Today; a named day like "3 November" or "next Monday" gets the year that fits the sentence, so near the end of December a planned January date is in the next year. Only leave date null when the day is genuinely unclear (like "soon" or "next week" with no day). dateText is a short phrase for when, as the transcript says it (like "this morning", "last Friday" or "3 November"); otherwise null. When the transcript names the day, include those words in the quote. person is the person involved, using a known person\'s exact name or the name exactly as said in the transcript (for example "মা" in Bengali, "माँ" in Hindi, "Maa" in English). Never use a pronoun like "she" or "her" as person; use null instead.',
+    '- "followUps": short, gentle questions worth asking on the next call, each based on something the transcript leaves open: a test result awaited, a symptom, a medicine just started, a plan. For something still to come, write the one question to ask after it has happened, naming it by its type, such as "How did the blood test go?". Only add one when the transcript gives a reason to ask. person is who it is about, using the same naming rule as events, or null.',
     "- If something is unclear or not mentioned, leave it out or use null. Empty lists are fine.",
     "- Do not repeat the same person, event or question.",
     "- Reply with compact JSON only: no extra blank lines, tabs, trailing commas or text outside the JSON.",
@@ -321,7 +328,7 @@ export function buildExtractionMessages(input: {
         ].join("\n");
 
   const user = [
-    `Today in India: ${input.today}`,
+    `Today in India: ${input.today} (${weekdayName(input.today)})`,
     `Transcript language: ${LANGUAGE_NAMES[input.language]}`,
     "",
     knownBlock,
@@ -341,13 +348,15 @@ export function buildExtractionMessages(input: {
 
 /**
  * Checks a model reply against the transcript. Anything without a real source
- * quote is dropped so no fact can enter the app without words behind it.
+ * quote is dropped so no fact can enter the app without words behind it. When
+ * `today` is given, event dates are worked out from the spoken words; leave it
+ * out when checking dates the user has already reviewed.
  */
 export function validateExtraction(
   raw: unknown,
   transcript: string,
   knownPeople: KnownPerson[] = [],
-  options: { conservativeRelationships?: boolean } = {},
+  options: { conservativeRelationships?: boolean; today?: string } = {},
 ): ExtractionResult {
   const record = isRecord(raw) ? raw : {};
   const lists = {
@@ -441,6 +450,8 @@ export function validateExtraction(
       continue;
     }
     const type = cleanText(item.type, LIMITS.type);
+    // Going along to a visit is part of it, though the model sometimes lists it.
+    if (/^(?:accompan|companion|symptom)/i.test(type)) continue;
     const quote = findQuote(transcript, cleanText(item.quote, LIMITS.quote));
     if (!type || !quote) {
       dropped++;
@@ -450,13 +461,20 @@ export function validateExtraction(
       dropped++;
       continue;
     }
-    const date = isoDate(item.date);
-    const dateText = cleanText(item.dateText, LIMITS.dateText) || null;
+    const saidWhen = cleanText(item.dateText, LIMITS.dateText) || null;
+    // The model sometimes fills in "today" when nobody said a day.
+    const dateText = options.today && saidWhen && saysRelativeDay(saidWhen) && !saysRelativeDay(transcript) ? null : saidWhen;
+    const modelDate = isoDate(item.date);
+    const cancelled = Boolean(options.today) && isCancelled(quote);
+    // A cancelled test has no date to be reminded of.
+    const date = cancelled ? null : options.today
+      ? resolveEventDate({ quote, dateText, modelDate, timing: timingOf(item.timing), today: options.today })
+      : modelDate;
     const person = canonicalPerson(item.person);
     const key = [type.toLowerCase(), date ?? "", (person ?? "").toLowerCase(), quote.toLowerCase()].join("|");
     if (seenEvents.has(key)) continue;
     seenEvents.add(key);
-    events.push({ type, date, dateText, person, quote });
+    events.push({ type: cancelled ? cancelledType(type) : type, date, dateText, person, quote });
   }
 
   const followUps: DraftFollowUp[] = [];
@@ -490,6 +508,7 @@ export function parseExtraction(
   content: string,
   transcript: string,
   knownPeople: KnownPerson[] = [],
+  today?: string,
 ): ExtractionResult {
   const cleaned = content
     .trim()
@@ -501,5 +520,5 @@ export function parseExtraction(
   } catch {
     throw new Error("The extraction reply was not valid JSON.");
   }
-  return validateExtraction(parsed, transcript, knownPeople, { conservativeRelationships: true });
+  return validateExtraction(parsed, transcript, knownPeople, { conservativeRelationships: true, today });
 }

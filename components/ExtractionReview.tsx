@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   LIMITS,
   normalizeName,
@@ -10,12 +10,13 @@ import {
   type ExtractionResult,
   type LanguageCode,
 } from "@/lib/memory";
-import { saveMemory, type SavedMemoryResult } from "@/lib/memory-client";
+import { newRecapId, saveMemory, type SavedMemoryResult } from "@/lib/memory-client";
 
 type Props = {
   transcript: string;
   language: LanguageCode;
   draft: ExtractionResult;
+  sample: boolean;
   onSaved: (result: SavedMemoryResult) => void;
   onDiscard: () => void;
 };
@@ -39,7 +40,7 @@ function SourceQuote({ quote }: { quote: string }) {
   );
 }
 
-export function ExtractionReview({ transcript, language, draft, onSaved, onDiscard }: Props) {
+export function ExtractionReview({ transcript, language, draft, sample, onSaved, onDiscard }: Props) {
   const [people, setPeople] = useState<PersonItem[]>(() =>
     draft.people.map((person, index) => ({ ...person, key: String(index) })),
   );
@@ -47,6 +48,7 @@ export function ExtractionReview({ transcript, language, draft, onSaved, onDisca
   const [followUps, setFollowUps] = useState<DraftFollowUp[]>(draft.followUps);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const id = useRef<string | undefined>(undefined);
 
   const total = people.length + events.length + followUps.length;
 
@@ -68,7 +70,10 @@ export function ExtractionReview({ transcript, language, draft, onSaved, onDisca
         return renames.get(normalizeName(name)) ?? name;
       };
 
+      id.current ??= newRecapId();
       const result = await saveMemory({
+        id: id.current,
+        sample,
         transcript,
         language,
         people: people
