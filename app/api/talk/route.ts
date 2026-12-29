@@ -1,5 +1,5 @@
 import { MAX_BRIEFING_CHARS } from "@/lib/briefing";
-import { soundsUrgent, URGENT_HELP, urgentRecap } from "@/lib/care";
+import { condolence, soundsUrgent, URGENT_HELP, urgentRecap } from "@/lib/care";
 import { cityNotes, cleanPlace } from "@/lib/city";
 import { isLanguageCode } from "@/lib/languages";
 import { todayInIndia } from "@/lib/memory";
@@ -37,7 +37,7 @@ export async function POST(request: Request) {
     return fail("Saved memories couldn't be opened. Try again.", 500);
   }
 
-  // Possible emergencies get fixed words. The model is never asked about them.
+  // Possible emergencies, and Maa's own death, get fixed words instead of the model's.
   const asksForHelp = soundsUrgent(question);
   const turns = cleanTurns(body?.turns);
   const urgentFirst = asksForHelp || (turns.length === 0 && urgentRecap(saved.memories, todayInIndia()) !== null);
@@ -50,7 +50,7 @@ export async function POST(request: Request) {
     response_format: { type: "json_schema", json_schema: { name: "call_maa_answer", strict: true, schema: TALK_SCHEMA } },
   });
 
-  let answer = asksForHelp ? URGENT_HELP[language] : "";
+  let answer = asksForHelp ? URGENT_HELP[language] : condolence(saved.memories, question, language);
   for (let attempt = 1; attempt <= ATTEMPTS && !answer; attempt++) {
     try {
       const response = await fetch(SARVAM_CHAT_URL, {

@@ -90,6 +90,21 @@ export function maaDied(memories: Pick<SavedMemory, "transcript">[]): boolean {
   return memories.some((memory) => MAA_DIED.test(plain(memory.transcript)));
 }
 
+const ASKS_WHAT_TO_SAY = words(
+  "\\b(?:ask|talk|say|tell|call)\\b|জিজ্ঞ|জিগ্|কথা|বলব|বলি|বলা|ফোন|पूछ|बात|बोल|कह|फ़ोन|फोन",
+);
+
+/** Fixed words for "What should I ask Maa?" after she has died. The model finds cold ways to say it. */
+const CONDOLENCE: Record<LanguageCode, string> = {
+  "bn-IN": "মায়ের জন্য আমি খুব দুঃখিত। কাছের কাউকে বলো তোমার কেমন লাগছে, অথবা বাড়ির সবার সঙ্গে মায়ের কোনো স্মৃতি ভাগ করে নাও।",
+  "hi-IN": "माँ के जाने का मुझे बहुत दुख है। किसी अपने को बताइए कि आपको कैसा लग रहा है, या घरवालों के साथ माँ की कोई याद बाँटिए।",
+  "en-IN": "I am so sorry about Maa. Tell someone close to you how you are feeling, or share a memory of her with your family.",
+};
+
+export function condolence(memories: Pick<SavedMemory, "transcript">[], question: string, language: LanguageCode): string {
+  return maaDied(memories) && ASKS_WHAT_TO_SAY.test(plain(question)) ? CONDOLENCE[language] : "";
+}
+
 const CANCELLED = words("cancel|called off|বাতিল|ক্যানসেল|ক্যান্সেল|रद्द|कैंसिल|कैंसल");
 const MOVED = words(
   "\\bmoved\\b|shifted|postponed|rescheduled|preponed|pushed (?:back|to)|changed to|new date|পিছিয়ে|পিছিয়েছে|এগিয়ে (?:এনে|আনা)|বদলে|টা বদল|তারিখ বদল|टल ग|आगे बढ़|बदल",

@@ -807,6 +807,16 @@ h1 {
   font-size: 0.95rem;
 }
 
+.chip .plain {
+  margin-left: 0.6rem;
+  padding: 0.35rem 0;
+  font-size: 0.875rem;
+}
+
+#saved-title:focus {
+  outline: none;
+}
+
 .memories {
   display: grid;
   gap: 1rem;
