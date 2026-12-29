@@ -46,6 +46,8 @@ export type MemoryStore = {
   deleteMemory(id: string): boolean;
   listPeople(): SavedPerson[];
   setPersonRelationship(personId: string, relationship: string | null): SavedPerson | null;
+  /** Recaps that mention the person stay, with the name as it was said. */
+  deletePerson(personId: string): boolean;
   setFollowUpStatus(id: string, status: FollowUpStatus): boolean;
   saveBriefingScript(sessionId: string, input: { language: LanguageCode; text: string }): BriefingSummary;
   saveBriefingAudio(sessionId: string, language: LanguageCode, audio: BriefingAudio): BriefingSummary;
@@ -247,6 +249,7 @@ export function openStore(file: string): MemoryStore {
   const personByKey = db.prepare("SELECT id, name, name_key, relationship, created_at FROM people WHERE name_key = ?");
   const personById = db.prepare("SELECT id, name, name_key, relationship, created_at FROM people WHERE id = ?");
   const setRelationship = db.prepare("UPDATE people SET relationship = ? WHERE id = ?");
+  const removePerson = db.prepare("DELETE FROM people WHERE id = ?");
   const setStatus = db.prepare("UPDATE follow_ups SET status = ? WHERE id = ?");
   const insertSession = db.prepare("INSERT INTO sessions (id, transcript, language, created_at) VALUES (?, ?, ?, ?)");
   const insertPerson = db.prepare(
@@ -512,6 +515,10 @@ export function openStore(file: string): MemoryStore {
       const row = followUpSession.get(id) as unknown as { session_id: string } | undefined;
       if (row) deleteBriefingsForSession.run(row.session_id);
       return true;
+    },
+
+    deletePerson(personId) {
+      return Number(removePerson.run(personId).changes) > 0;
     },
 
     setPersonRelationship(personId, relationship) {

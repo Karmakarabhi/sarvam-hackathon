@@ -39,7 +39,7 @@ Call Maa sits between one call and the next:
    - **Call reminder** — choose a time for a one-off notification, or use **Add to calendar** to download an `.ics` reminder with the app link.
    - **Remind me to ask** — for an event that is still to come, such as a blood test on Tuesday, downloads a calendar entry for 7 pm on that day. Once you add it to your calendar, the alert comes from your phone, so Call Maa does not need to be open.
    - Open questions from earlier recaps are carried into the latest briefing.
-   - **After the call** — come back after tapping **Call Maa** and it asks once, "What did Maa say?". Answer in about 10 seconds and it saves by itself, with **Undo**. Questions that Maa has now answered are closed, and you can also use **Mark as answered** or **Ask again**.
+   - **After the call** — come back after tapping **Call Maa** and it asks once, "What did Maa say?". Answer in about 10 seconds and it saves by itself, with **Undo**. If you are still talking, tap **Still on the call** and it asks again later. Questions that Maa has now answered are closed, and you can also use **Mark as answered** or **Ask again**.
    - **From Maa's city** — choose her city to hear about dense fog, heavy rain, extreme heat or an earthquake there, so you can ask how things are. It never says she was affected.
 6. **People and memories** — every saved memory stays below, with its transcript, events, follow-up questions and source quotes. Use **Edit memory** to edit the transcript, change or remove events and follow-ups in place; quotes are re-checked against the edited transcript and stale briefings are cleared automatically. Deleting a memory removes its transcript, events, follow-ups and briefings together.
 7. **Installable** — a web app manifest, icons and service worker let Call Maa be added to a phone's home screen like an app.
@@ -101,7 +101,7 @@ Browser (Next.js App Router + React)
   - `app/` — page and API route handlers
   - `components/` — recorder, extraction review, saved memories and the **Before you call** panel
   - `lib/` — extraction validation, briefing prompt/validation, TTS with fallback, SQLite store, Vercel Blob snapshot
-  - `test/` — 107 unit tests for validation, quote matching, spoken dates, voice answers, notifications, calendar files, audio splitting, store/briefings, visitor privacy and TTS fallback
+  - `test/` — 125 unit tests for validation, quote matching, spoken dates, voice answers, notifications, calendar files, audio splitting, store/briefings, visitor privacy and TTS fallback
   - `docs/superpowers/specs/` — design notes
   - `sarvam-check.mjs` — minimal Sarvam SDK smoke check
 
@@ -155,7 +155,7 @@ The app is deployed on Vercel at [callmaa.karmakarabhi.in](https://callmaa.karma
 ## Verify it
 
 ```bash
-npm test          # 107 tests: extraction grounding, spoken dates, voice answers, notifications, briefing validation, calendar files, audio splitting/WAV, store, visitor privacy, TTS fallback
+npm test          # 125 tests: extraction grounding, spoken dates, voice answers, notifications, briefing validation, calendar files, audio splitting/WAV, store, visitor privacy, TTS fallback
 npm run typecheck
 npm run build
 ```
@@ -168,11 +168,16 @@ Covered behaviours include:
 - A saved briefing is written again when its words go out of date, for example once a planned test has happened. The old clip stays until the new one is ready.
 - Briefing scripts are checked for target script, length and safe tags; allowed tags are stripped for the Bulbul fallback.
 - Early-access TTS failure automatically falls back to public Bulbul; a friendly error appears only if both fail.
+- Signs of a possible emergency (chest pain, trouble breathing, unconsciousness, heavy bleeding) are found in code, not by a model. Call Maa then shows and says fixed words with the 112 and 108 numbers.
+- After a death in the family it stops suggesting light topics. If Maa herself has died, it stops all reminders and suggestions to call her.
+- A cancelled or moved plan is dropped from answers and reminders, and an event with no exact day is never spoken of as finished.
+- Sending the same recap twice after a lost connection saves it once, and a recap that couldn't be saved after a call can be saved again without saying it again.
+- If the weather or earthquake check fails, the app says so instead of reporting a quiet day.
 - Editing a saved memory replaces its transcript/events/follow-ups atomically and clears stale briefings; deleting a memory cascades to its briefings and keeps the people directory.
 
 ## Privacy
 
-Raw recordings are not saved on the server. Audio and photos are sent to Sarvam AI to be read, and Call Maa does not save them. Sarvam's documentation says Document AI may keep uploaded documents for up to 45 days. Saved text and the names in the people directory are sent to Sarvam AI to write and speak the briefing and to spell names correctly. Transcripts, memories and briefings (text and MP3) stay in the database until you delete them; deleting a memory removes its transcript, events, follow-ups and briefings together. The people directory keeps only names and relationships so the same person is not asked about twice. On the live app there is no login: memories can be opened only from the browser that saved them, and clearing its cookies means losing access to them. If you turn on notifications, your browser's notification address and the short reminder text are stored privately until the reminder is sent, you turn notifications off, or you delete the memory. Maa's phone number and city are stored only in your browser's local storage. The city you search for goes to Open-Meteo, and its approximate position goes to Open-Meteo and the U.S. Geological Survey.
+Raw recordings are not saved on the server. Audio and photos are sent to Sarvam AI to be read, and Call Maa does not save them. Sarvam's documentation says Document AI may keep uploaded documents for up to 45 days. Saved text and the names in the people directory are sent to Sarvam AI to write and speak the briefing and to spell names correctly. Transcripts, memories and briefings (text and MP3) stay in the database until you delete them; deleting a memory removes its transcript, events, follow-ups and briefings together. The people directory keeps only names and relationships so the same person is not asked about twice. Use **Remove** beside a name to take it out of the directory; recaps that mention it stay as they are. On the live app there is no login: memories can be opened only from the browser that saved them, and clearing its cookies means losing access to them. If you turn on notifications, your browser's notification address and the short reminder text are stored privately until the reminder is sent, you turn notifications off, or you delete the memory. Maa's phone number and city are stored only in your browser's local storage. The city you search for goes to Open-Meteo, and its approximate position goes to Open-Meteo and the U.S. Geological Survey.
 
 Get your family's permission before adding their voice. Never commit real recordings or the `data/` folder. The demo video uses synthetic audio.
 

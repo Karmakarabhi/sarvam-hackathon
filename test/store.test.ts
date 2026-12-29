@@ -344,3 +344,19 @@ test("deleting a memory removes its events and follow-ups but keeps people", () 
     cleanup();
   }
 });
+
+test("removing a person keeps the recap and the name said in it", () => {
+  const { store, cleanup } = tempStore();
+  try {
+    const memory = store.saveMemory(sample());
+    const [person] = store.listPeople();
+    assert.equal(store.deletePerson(person.id), true);
+    assert.equal(store.deletePerson(person.id), false);
+    assert.deepEqual(store.listPeople(), []);
+    const [event] = store.getMemory(memory.id)?.events ?? [];
+    assert.equal(event.person, "Mita di");
+    assert.equal(event.personId, null);
+  } finally {
+    cleanup();
+  }
+});

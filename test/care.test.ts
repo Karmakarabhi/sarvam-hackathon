@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { maaDied, recentDeath, soundsUrgent, splitPlans, urgentRecap } from "../lib/care.ts";
+import { condolence, maaDied, recentDeath, soundsUrgent, splitPlans, urgentRecap } from "../lib/care.ts";
 import type { SavedMemory } from "../lib/memory.ts";
 
 const at = "2026-12-28T06:00:00Z";
@@ -92,4 +92,17 @@ test("Maa's own death is told apart from a death near her", () => {
     "माँ की सहेली का निधन हो गया।",
     "दादी गुज़र गईं। माँ रो रही हैं।",
   ]) assert.equal(died(text), false, text);
+});
+
+test("after Maa's death, nobody is told what to ask her", () => {
+  const gone = [{ transcript: "Maa passed away last night." }];
+  for (const [question, language] of [
+    ["What should I ask Maa today?", "en-IN"],
+    ["মাকে কী জিজ্ঞেস করব?", "bn-IN"],
+    ["माँ से क्या पूछूँ?", "hi-IN"],
+  ] as const) {
+    assert.notEqual(condolence(gone, question, language), "");
+    assert.equal(condolence([{ transcript: "Maa is fine." }], question, language), "");
+  }
+  assert.equal(condolence(gone, "When was her birthday?", "en-IN"), "");
 });

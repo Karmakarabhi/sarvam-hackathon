@@ -28,3 +28,15 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     return fail("This person couldn't be updated. Try again.", 500);
   }
 }
+
+/** Removes a name, such as a misheard one. Already gone counts as done. */
+export async function DELETE(_request: Request, context: { params: Promise<{ id: string }> }) {
+  const { id } = await context.params;
+  try {
+    await updateMemoryStore((store) => store.deletePerson(id), Boolean);
+    return Response.json({ ok: true });
+  } catch (error) {
+    console.error("Could not remove person", error instanceof Error ? error.message : "unknown");
+    return fail("This person couldn't be removed. Try again.", 500);
+  }
+}

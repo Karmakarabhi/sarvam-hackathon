@@ -7,6 +7,7 @@ import { LIMITS, todayInIndia, type SavedEvent, type SavedMemory, type SavedPers
 import {
   deleteMemoryById,
   loadMemories,
+  removePerson,
   setQuestionStatus,
   updatePersonRelationship,
   type MemoryUpdateResult,
@@ -77,6 +78,7 @@ export function SavedMemories({ version, children }: { version: number; children
   const [deleting, setDeleting] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [whoDrafts, setWhoDrafts] = useState<Record<string, string>>({});
+  const [removingPerson, setRemovingPerson] = useState<string | null>(null);
   const [savingPerson, setSavingPerson] = useState<string | null>(null);
   const [whoError, setWhoError] = useState<{ id: string; message: string } | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -193,6 +195,22 @@ export function SavedMemories({ version, children }: { version: number; children
     }
   }
 
+  async function forgetPerson(person: SavedPerson) {
+    if (!window.confirm(`Remove ${person.name} from People? Recaps that mention this name stay as they are.`)) return;
+    setRemovingPerson(person.id);
+    setError("");
+    try {
+      await removePerson(person.id);
+      setPeople((current) => current.filter((item) => item.id !== person.id));
+      // The button that was tapped is gone, so keep the keyboard's place nearby.
+      document.getElementById("saved-title")?.focus({ preventScroll: true });
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "This person couldn't be removed. Try again.");
+    } finally {
+      setRemovingPerson(null);
+    }
+  }
+
   async function changeQuestion(id: string, status: "open" | "done") {
     setChangingQuestion(id);
     setError("");
@@ -267,7 +285,7 @@ export function SavedMemories({ version, children }: { version: number; children
 
       <section className="saved" aria-labelledby="saved-title">
         <div className="section-head">
-          <h2 id="saved-title">What we remember</h2>
+          <h2 id="saved-title" tabIndex={-1}>What we remember</h2>
           <p className="hint">Saved from your recaps. Edit or delete anything you don&rsquo;t want kept.</p>
         </div>
 
@@ -285,6 +303,15 @@ export function SavedMemories({ version, children }: { version: number; children
                 <li className="chip" key={person.id}>
                   <strong>{person.name}</strong>
                   {person.relationship && <span> · {person.relationship}</span>}
+                  <button
+                    type="button"
+                    className="plain"
+                    disabled={removingPerson !== null}
+                    aria-label={`Remove ${person.name} from People`}
+                    onClick={() => void forgetPerson(person)}
+                  >
+                    {removingPerson === person.id ? "Removing\u2026" : "Remove"}
+                  </button>
                 </li>
               ))}
             </ul>

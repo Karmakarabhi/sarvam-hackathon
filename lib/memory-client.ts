@@ -147,6 +147,14 @@ export async function updatePersonRelationship(personId: string, relationship: s
   return body.person;
 }
 
+/** Takes a name out of the people list. Recaps that mention it are not changed. */
+export async function removePerson(personId: string): Promise<void> {
+  const response = await fetch(`/api/people/${encodeURIComponent(personId)}`, { method: "DELETE" }).catch(() => {
+    throw new Error("Couldn't reach the app. Check your internet connection and try again.");
+  });
+  await readJson(response, "This person couldn't be removed. Try again.");
+}
+
 export async function deleteMemoryById(id: string): Promise<void> {
   const response = await fetch(`/api/memories/${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => {
     throw new Error("Couldn't reach the app. Check your internet connection and try again.");

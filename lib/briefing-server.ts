@@ -4,6 +4,7 @@ import {
   parseBriefing,
   type EarlierFollowUp,
 } from "./briefing.ts";
+import { condolence } from "./care.ts";
 import type { LanguageCode } from "./languages";
 import { saysRelativeDay } from "./dates.ts";
 import { todayInIndia, type SavedMemory } from "./memory.ts";
@@ -35,6 +36,9 @@ export async function writeBriefingScript(input: {
   today?: string;
   earlierFollowUps?: EarlierFollowUp[];
 }): Promise<string> {
+  const sorry = condolence([input.memory], "What should I ask?", input.language);
+  if (sorry) return sorry;
+
   const messages = buildBriefingMessages({
     memory: input.memory,
     briefingLanguage: input.language,
